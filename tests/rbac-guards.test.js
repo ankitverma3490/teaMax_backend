@@ -32,7 +32,7 @@ const buildOwnerApp = (user) => {
     requireSalonContext,
     requireFeatureEnabled("reports"),
     requireSalonPermission("reports", "view"),
-    (_req, res) => res.json({ ok: true })
+    (req, res) => res.json({ ok: true, salonId: req.salonId || null })
   );
   return app;
 };
@@ -128,6 +128,7 @@ describe("rbac guards", () => {
 
     const response = await request(buildOwnerApp({
       userId: "super-1",
+      salonId: "salon-1",
       systemRole: "SUPER_ADMIN",
       featureFlags: { reports: false },
       permissions: {}
@@ -135,6 +136,7 @@ describe("rbac guards", () => {
 
     expect(response.status).toBe(200);
     expect(response.body.ok).toBe(true);
+    expect(response.body.salonId).toBe("salon-1");
   });
 
   it("blocks salon users from super-admin routes", async () => {

@@ -29,19 +29,28 @@ export const requireFeatureEnabled = (featureKey) => (req, res, next) => {
 };
 
 export const requireSalonContext = async (req, res, next) => {
-  if (req.user.systemRole === "SUPER_ADMIN") return next();
-  if (req.user.salonRole === "SALON_OWNER") {
-    req.salonId = req.user.salonId;
-    return next();
-  }
   if (req.user.salonId) {
     req.salonId = req.user.salonId;
     return next();
   }
-  const ownerMembership = await prisma.userSalon.findFirst({
-    where: { userId: req.user.id, salonRole: "SALON_OWNER", isArchived: false },
-    select: { salonId: true }
-  });
+  if (req.user.systemRole === "SUPER_ADMIN") {
+    const userId = req.user.id || req.user.userId;
+    if (userId && prisma.userSalon?.findFirst) {
+      const membership = await prisma.userSalon.findFirst({
+        where: { userId, isArchived: false },
+        select: { salonId: true }
+      });
+      if (membership) req.salonId = membership.salonId;
+    }
+    return next();
+  }
+  const userId = req.user.id || req.user.userId;
+  const ownerMembership = userId && prisma.userSalon?.findFirst
+    ? await prisma.userSalon.findFirst({
+        where: { userId, salonRole: "SALON_OWNER", isArchived: false },
+        select: { salonId: true }
+      })
+    : null;
   if (ownerMembership) {
     req.salonId = ownerMembership.salonId;
     req.user.salonRole = "SALON_OWNER";
