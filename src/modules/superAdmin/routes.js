@@ -108,12 +108,13 @@ superAdminRouter.get("/dashboard", asyncHandler(async (req, res) => {
 }));
 
 superAdminRouter.post("/cafes", validate(schemas.cafe), asyncHandler(async (req, res) => {
-  const { ownerName, ownerEmail, ownerPassword, featureFlags, trialStartsAt, trialEndsAt, taxRate, ...salonData } = req.body;
+  const { ownerName, ownerEmail, ownerPassword, featureFlags, trialStartsAt, trialEndsAt, taxRate, publishToGuestSite, state, ...cafeData } = req.body;
 
   const cafe = await prisma.$transaction(async (tx) => {
-    const createdSalon = await tx.cafe.create({
+    const createdCafe = await tx.cafe.create({
       data: {
-        ...salonData,
+        ...cafeData,
+        businessType: cafeData.businessType || "Cafe",
         taxRate: taxRate != null ? toAmount(taxRate) : null,
         trialStartsAt: toDate(trialStartsAt),
         trialEndsAt: toDate(trialEndsAt),
@@ -134,14 +135,31 @@ superAdminRouter.post("/cafes", validate(schemas.cafe), asyncHandler(async (req,
       await tx.userCafe.create({
         data: {
           userId: owner.id,
-          cafeId: createdSalon.id,
+          cafeId: createdCafe.id,
           cafeRole: "CAFE_OWNER",
           permissions: defaultOwnerPermissions
         }
       });
     }
 
-    return createdSalon;
+    if (publishToGuestSite && tx.cmsCentre?.create) {
+      await tx.cmsCentre.create({
+        data: {
+          name: createdCafe.name,
+          slug: createdCafe.slug,
+          cafeId: createdCafe.id,
+          city: createdCafe.city || "India",
+          state: state || createdCafe.city || "India",
+          country: createdCafe.country || "India",
+          address: createdCafe.address || `${createdCafe.city || "India"}`,
+          contactNumber: createdCafe.phone || null,
+          email: createdCafe.email || ownerEmail || null,
+          status: "active"
+        }
+      });
+    }
+
+    return createdCafe;
   });
 
   res.status(201).json(cafe);

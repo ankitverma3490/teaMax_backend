@@ -252,7 +252,15 @@ model User {
   isActive                 Boolean              @default(true)
   passwordSetupRequired    Boolean              @default(false)
   isDemoAccount            Boolean              @default(false)
-  createdAt             DateTime                     @default(now())
+  phone                    String?
+  avatar                   String?
+  department               String?
+  designation              String?
+  adminRole                String?
+  adminPermissions         Json?
+  timezone                 String?              @default("Asia/Kolkata")
+  currency                 String?              @default("₹ INR")
+  createdAt                DateTime             @default(now())
   updatedAt                DateTime             @updatedAt
   memberships              UserCafe[]
   passwordSetupTokens      PasswordSetupToken[]
@@ -261,6 +269,7 @@ model User {
   purchaseOrdersCreated    PurchaseOrder[]      @relation("PurchaseOrderCreatedBy")
   purchaseTransfersCreated StockTransfer[]      @relation("StockTransferCreatedBy")
   customerProfile          Customer?
+  cmsBlogs                 CmsBlog[]
 }
 
 model Cafe {
@@ -349,8 +358,10 @@ model Cafe {
   taxSlabs              TaxSlab[]
   pnlCategories         PnlCategory[]
   affiliateWallets      AffiliateCreditWallet[]
-  affiliateTransactions AffiliateCreditTransaction[]
-  payoutRequests        CreditPayoutRequest[]
+  affiliateTransactions       AffiliateCreditTransaction[]
+  payoutRequests              CreditPayoutRequest[]
+  cmsCentres                  CmsCentre[]
+  convertedFranchiseEnquiries FranchiseEnquiry[]
 }
 
 model UserCafe {
@@ -2348,4 +2359,236 @@ model PnlCategory {
   cafe          Cafe    @relation(fields: [cafeId], references: [id])
 
   @@index([cafeId])
+}
+
+
+// ============================================================
+// TeaMax Franchise CMS & Guest Site Models
+// ============================================================
+
+model CmsCategory {
+  id           String        @id @default(cuid())
+  name         String
+  slug         String        @unique
+  icon         String?
+  image        String?
+  description  String?
+  displayOrder Int           @default(0)
+  status       String        @default("active")
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+  menuItems    CmsMenuItem[]
+
+  @@map("cms_categories")
+}
+
+model CmsMenuItem {
+  id           String      @id @default(cuid())
+  name         String
+  categoryId   String
+  category     CmsCategory @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  price        Float
+  description  String?
+  image        String?
+  isFeatured   Boolean     @default(false)
+  isPopular    Boolean     @default(false)
+  availability String      @default("in_stock")
+  dietary      String      @default("veg")
+  displayOrder Int         @default(0)
+  rating       Float       @default(4.8)
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+
+  @@index([categoryId])
+  @@map("cms_menu_items")
+}
+
+model CmsCentre {
+  id                  String      @id @default(cuid())
+  name                String
+  slug                String      @unique
+  cafeId              String?
+  cafe                Cafe?       @relation(fields: [cafeId], references: [id], onDelete: SetNull)
+  coverImage          String?
+  galleryImages       String[]    @default([])
+  shortDescription    String?
+  detailedDescription String?
+  status              String      @default("active")
+  isFeatured          Boolean     @default(false)
+  country             String      @default("India")
+  state               String
+  city                String
+  locality            String?
+  address             String
+  postalCode          String?
+  latitude            Float?
+  longitude           Float?
+  contactNumber       String?
+  email               String?
+  whatsappNumber      String?
+  websiteUrl          String?
+  mapUrl              String?
+  googleMapUrl        String?
+  swiggyUrl           String?
+  zomatoUrl           String?
+  timings             Json?
+  holidayHours        String?
+  averageRating       Float       @default(4.8)
+  reviewCount         Int         @default(0)
+  facilities          String[]    @default([])
+  faqs                Json?
+  createdAt           DateTime    @default(now())
+  updatedAt           DateTime    @updatedAt
+  reviews             CmsReview[]
+
+  @@index([city])
+  @@index([cafeId])
+  @@map("cms_centres")
+}
+
+model CmsReview {
+  id                String     @id @default(cuid())
+  reviewerName      String
+  reviewerAvatar    String?
+  reviewText        String
+  starRating        Int        @default(5)
+  reviewerRole      String?
+  relatedCentreId   String?
+  relatedCentre     CmsCentre? @relation(fields: [relatedCentreId], references: [id], onDelete: SetNull)
+  relatedCentreName String?
+  reviewType        String     @default("customer")
+  categoryId        String?    @default("customer")
+  viewMoreLink      String?
+  viewMoreLinkName  String?
+  displayOn         String[]   @default(["homepage"])
+  isFeatured        Boolean    @default(false)
+  displayOrder      Int        @default(0)
+  status            String     @default("published")
+  createdAt         DateTime   @default(now())
+  updatedAt         DateTime   @updatedAt
+
+  @@index([relatedCentreId])
+  @@map("cms_reviews")
+}
+
+model CmsBlog {
+  id                String   @id @default(cuid())
+  title             String
+  slug              String   @unique
+  coverImage        String?
+  category          String   @default("Tea Culture")
+  excerpt           String?
+  authorId          String?
+  authorUser        User?    @relation(fields: [authorId], references: [id], onDelete: SetNull)
+  author            String?
+  authorDesignation String?
+  authorAvatar      String?
+  readingTime       String?
+  content           String
+  seoTitle          String?
+  metaDescription   String?
+  seoKeywords       String?
+  publishDate       DateTime @default(now())
+  status            String   @default("draft")
+  isFeatured        Boolean  @default(false)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@map("cms_blogs")
+}
+
+model CmsOffer {
+  id                  String   @id @default(cuid())
+  title               String
+  bannerImage         String?
+  shortDescription    String?
+  detailedDescription String?
+  applicableCategory  String?
+  discountType        String   @default("percentage")
+  discountValue       Float    @default(0)
+  startDate           DateTime
+  endDate             DateTime
+  promoCode           String?
+  applicableCentres   String   @default("all")
+  isFeatured          Boolean  @default(false)
+  displayOrder        Int      @default(0)
+  status              String   @default("active")
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  @@map("cms_offers")
+}
+
+model FranchiseEnquiry {
+  id              String   @id @default(cuid())
+  fullName        String
+  mobile          String
+  email           String
+  city            String
+  state           String
+  budget          String
+  status          String   @default("new")
+  notes           String?
+  convertedCafeId String?
+  convertedCafe   Cafe?    @relation(fields: [convertedCafeId], references: [id], onDelete: SetNull)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@map("franchise_enquiries")
+}
+
+model CmsNotification {
+  id        String   @id @default(cuid())
+  title     String
+  message   String
+  type      String   @default("info")
+  isRead    Boolean  @default(false)
+  link      String?
+  createdAt DateTime @default(now())
+
+  @@map("cms_notifications")
+}
+
+model CmsSiteSetting {
+  key       String   @id
+  value     Json
+  updatedAt DateTime @updatedAt
+
+  @@map("cms_site_settings")
+}
+
+model FranchiseOpportunity {
+  id               String   @id @default(cuid())
+  franchiseName    String
+  slug             String   @unique
+  country          String   @default("India")
+  state            String
+  city             String
+  status           String   @default("active")
+  isFeatured       Boolean  @default(false)
+  minBudget        String?
+  spaceRequired    String?
+  timelineDays     String?
+  royalty          String?
+  margins          String?
+  primaryImage     String?
+  shortDescription String?
+  description      String?
+  editorialLead    String?
+  editorialBody    String?
+  primeLocations   Json?
+  faqs             Json?
+  seoTitle         String?
+  metaDescription  String?
+  seoKeywords      String?
+  applicantCount   Int      @default(0)
+  inquiries        Json?
+  displayOrder     Int      @default(0)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@index([city])
+  @@index([state])
+  @@index([status])
+  @@map("franchise_opportunities")
 }

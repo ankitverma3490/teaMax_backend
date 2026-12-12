@@ -136,10 +136,25 @@ authRouter.post("/login", validate(schemas.login), async (req, res) => {
       : (membership.permissions || {})
     : null;
 
+  const adminRole = user.adminRole || (user.systemRole === "SUPER_ADMIN" ? "SUPER_ADMIN" : null);
   res.json({
+    token: accessToken,
     accessToken,
     refreshToken,
-    user: { id: user.id, name: user.name, systemRole: user.systemRole },
+    user: {
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      systemRole: user.systemRole,
+      role: adminRole || user.systemRole,
+      phone: user.phone || null,
+      avatar: user.avatar || null,
+      department: user.department || null,
+      designation: user.designation || null,
+      permissions: user.adminPermissions || null,
+      timezone: user.timezone || "Asia/Kolkata",
+      currency: user.currency || "₹ INR"
+    },
     membership: membership
       ? {
           cafeId: membership.cafeId,
@@ -181,7 +196,20 @@ authRouter.post("/logout", async (req, res) => res.json({ ok: true }));
 authRouter.get("/me", async (req, res) => {
   if (!req.user) return res.status(401).json({ message: "Unauthorized" });
   return res.json({
-    user: { id: req.user.id, name: req.user.name, systemRole: req.user.systemRole },
+    user: {
+      id: req.user.id,
+      name: req.user.name,
+      email: req.user.email,
+      systemRole: req.user.systemRole,
+      role: req.user.adminRole || req.user.systemRole,
+      phone: req.user.phone || null,
+      avatar: req.user.avatar || null,
+      department: req.user.department || null,
+      designation: req.user.designation || null,
+      permissions: req.user.adminPermissions || null,
+      timezone: req.user.timezone || "Asia/Kolkata",
+      currency: req.user.currency || "₹ INR"
+    },
     membership: req.user.cafeId
       ? {
           cafeId: req.user.cafeId,
@@ -301,4 +329,54 @@ authRouter.post("/reset-password", validate(schemas.resetPassword), async (req, 
     message: "Password has been set successfully. You can now login.",
     email: token.user.email
   });
+});
+
+authRouter.put("/profile", async (req, res) => {
+  if (!req.user) return res.status(401).json({ message: "Unauthorized" });
+  const { name, phone, avatar, department, designation, timezone, currency } = req.body || {};
+  const data = {};
+  if (name !== undefined) data.name = String(name).trim();
+  if (phone !== undefined) data.phone = phone || null;
+  if (avatar !== undefined) data.avatar = avatar || null;
+  if (department !== undefined) data.department = department || null;
+  if (designation !== undefined) data.designation = designation || null;
+  if (timezone !== undefined) data.timezone = timezone || "Asia/Kolkata";
+  if (currency !== undefined) data.currency = currency || "₹ INR";
+
+  const updated = await prisma.user.update({
+    where: { id: req.user.id },
+    data
+  });
+  return res.json({
+    success: true,
+    data: {
+      id: updated.id,
+      name: updated.name,
+      email: updated.email,
+      role: updated.adminRole || updated.systemRole,
+      systemRole: updated.systemRole,
+      phone: updated.phone,
+      avatar: updated.avatar,
+      department: updated.department,
+      designation: updated.designation,
+      timezone: updated.timezone,
+      currency: updated.currency
+    }
+  });
+});
+
+authRouter.put("/change-password", async (req, res) => {
+  if (!req.user) return res.status(401).json({ message: "Unauthorized" });
+  const { currentPassword, newPassword } = req.body || {};
+  if (!currentPassword || !newPassword || String(newPassword).length < 6) {
+    return res.status(400).json({ message: "Current password and a new password (min 6 chars) are required." });
+  }
+  const user = await prisma.user.findUnique({ where: { id: req.user.id } });
+  if (!user) return res.status(404).json({ message: "User not found" });
+  const valid = await bcrypt.compare(String(currentPassword), user.passwordHash);
+  if (!valid) return res.status(400).json({ message: "Current password is incorrect" });
+
+  const passwordHash = await bcrypt.hash(String(newPassword), 10);
+  await prisma.user.update({ where: { id: user.id }, data: { passwordHash } });
+  return res.json({ success: true, message: "Password updated successfully" });
 });

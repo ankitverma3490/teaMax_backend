@@ -10,6 +10,7 @@ import { randomUUID } from "node:crypto";
 import { authMiddleware } from "./middlewares/auth.js";
 import { errorHandler } from "./middlewares/error.js";
 import { router } from "./routes/index.js";
+import { franchiseInquiryRouter } from "./modules/teamax/franchiseRoutes.js";
 import path from "node:path";
 
 dotenv.config();
@@ -32,11 +33,20 @@ const getAllowedOrigins = (overrideOrigins = null) => {
   return normalizeOrigins([
     process.env.FRONTEND_APP_URL,
     process.env.FRONTEND_APP_URLS,
+    process.env.CORS_ORIGIN,
+    "https://www.teamaxcafe.in",
+    "https://teamaxcafe.in",
     "https://skillify-frontend.vercel.app",
     "https://skillify-frontend-phi.vercel.app",
     "https://respark-frontend-six.vercel.app",
+    "http://127.0.0.1:3000",
+    "http://localhost:3000",
     "http://127.0.0.1:5173",
-    "http://localhost:5173"
+    "http://localhost:5173",
+    "http://127.0.0.1:5174",
+    "http://localhost:5174",
+    "http://127.0.0.1:5175",
+    "http://localhost:5175"
   ]);
 };
 
@@ -110,7 +120,14 @@ export const createApp = ({
   app.use(cookieParser());
   app.use(authMiddlewareOverride);
   app.use("/uploads", express.static(path.join(process.cwd(), "uploads")));
+  app.use("/api/franchise", franchiseInquiryRouter);
   app.use("/api/v1", routerOverride);
+  app.get("/api/health", (req, res) => res.json({
+    ok: true,
+    service: "TeaMax Franchise Cafe POS SaaS API",
+    environment: process.env.NODE_ENV || "development",
+    timestamp: new Date().toISOString()
+  }));
   app.get("/health", (req, res) => res.json({
     ok: true,
     environment: process.env.NODE_ENV || "development",

@@ -247,6 +247,7 @@ export const schemas = {
       phone: optionalIndianPhoneSchema,
       address: optionalString,
       city: optionalString,
+      state: optionalString,
       country: optionalString,
       timezone: optionalString,
       currency: optionalString,
@@ -257,6 +258,7 @@ export const schemas = {
       ownerName: z.string().min(2).optional(),
       ownerEmail: optionalEmailLike,
       ownerPassword: z.string().min(6).optional(),
+      publishToGuestSite: z.boolean().optional(),
       featureFlags: z.record(z.boolean()).optional()
     })
   }),

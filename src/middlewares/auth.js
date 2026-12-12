@@ -5,7 +5,33 @@ import { defaultOwnerPermissions } from "../lib/permissions.js";
 export const authMiddleware = async (req, res, next) => {
   try {
     const url = req.originalUrl || req.path || "";
-    if (url.includes("/public") || (url.includes("/auth") && !url.includes("/auth/me")) || url.includes("/test-email") || url.includes("/uploads")) {
+    const isAuthProtected = url.includes("/auth/me") || url.includes("/auth/profile") || url.includes("/auth/change-password");
+    const isPublicCmsRoute =
+      url.startsWith("/api/franchise") ||
+      url.startsWith("/api/v1/franchise") ||
+      url.startsWith("/api/v1/enquiries/franchise") ||
+      (req.method === "GET" && (
+        url.startsWith("/api/v1/categories") ||
+        url.startsWith("/api/v1/menu-items") ||
+        url.startsWith("/api/v1/centres") ||
+        url.startsWith("/api/v1/reviews") ||
+        url.startsWith("/api/v1/blogs") ||
+        url.startsWith("/api/v1/offers") ||
+        url.startsWith("/api/v1/settings") ||
+        url.startsWith("/api/v1/franchise-opportunities")
+      )) ||
+      (req.method === "POST" && /^\/api\/v1\/franchise-opportunities\/[^/]+\/inquiries/.test(url));
+
+    if (
+      url === "/" ||
+      url.startsWith("/health") ||
+      url.startsWith("/api/health") ||
+      url.startsWith("/ready") ||
+      url.includes("/public") ||
+      (url.includes("/auth") && !isAuthProtected) ||
+      url.includes("/test-email") ||
+      url.includes("/uploads")
+    ) {
       return next();
     }
     let token = null;
@@ -13,7 +39,10 @@ export const authMiddleware = async (req, res, next) => {
     if (header && header.startsWith("Bearer ")) {
       token = header.slice(7);
     }
-    if (!token) return res.status(401).json({ message: "Authentication required" });
+    if (!token) {
+      if (isPublicCmsRoute) return next();
+      return res.status(401).json({ message: "Authentication required" });
+    }
     const decoded = verifyAccessToken(token);
 
     const user = await prisma.user.findUnique({
@@ -81,7 +110,16 @@ export const authMiddleware = async (req, res, next) => {
       userId: user.id,
       name: user.name,
       email: user.email,
+      phone: user.phone || null,
+      avatar: user.avatar || null,
+      department: user.department || null,
+      designation: user.designation || null,
+      timezone: user.timezone || "Asia/Kolkata",
+      currency: user.currency || "₹ INR",
       systemRole: user.systemRole,
+      role: user.adminRole || (user.systemRole === "SUPER_ADMIN" ? "SUPER_ADMIN" : null),
+      adminRole: user.adminRole || (user.systemRole === "SUPER_ADMIN" ? "SUPER_ADMIN" : null),
+      adminPermissions: user.adminPermissions || null,
       customerId: customerProfile?.id || null,
       membershipId: membership?.id || null,
       cafeId: resolvedSalonId,
