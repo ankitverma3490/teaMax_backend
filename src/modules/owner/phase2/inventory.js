@@ -1,28 +1,28 @@
 import { prisma } from "../../../lib/prisma.js";
 import { attachBranchStock, createStockMovement, normalizeBranchId, toAmount } from "../../../lib/phase2.js";
-import { requireFeatureEnabled, requireSalonPermission } from "../../../middlewares/rbac.js";
+import { requireFeatureEnabled, requireCafePermission } from "../../../middlewares/rbac.js";
 import { schemas, validate } from "../../../middlewares/validate.js";
 import { nextNumber } from "./shared.js";
 
 export const registerInventoryRoutes = (ownerRouter) => {
-  ownerRouter.get("/inventory/categories", requireFeatureEnabled("inventory"), requireSalonPermission("inventory", "view"), async (req, res) => {
+  ownerRouter.get("/inventory/categories", requireFeatureEnabled("inventory"), requireCafePermission("inventory", "view"), async (req, res) => {
     const branchId = normalizeBranchId(req.query.branchId);
-    const catWhere = { salonId: req.salonId, isActive: true, ...(branchId ? { OR: [{ branchId }, { branchId: null }] } : {}) };
+    const catWhere = { cafeId: req.cafeId, isActive: true, ...(branchId ? { OR: [{ branchId }, { branchId: null }] } : {}) };
     res.json(await prisma.productCategory.findMany({
       where: catWhere,
       orderBy: [{ sortOrder: "asc" }, { name: "asc" }]
     }));
   });
 
-  ownerRouter.post("/inventory/categories", requireFeatureEnabled("inventory"), requireSalonPermission("inventory", "create"), validate(schemas.productCategory), async (req, res) => {
+  ownerRouter.post("/inventory/categories", requireFeatureEnabled("inventory"), requireCafePermission("inventory", "create"), validate(schemas.productCategory), async (req, res) => {
     const branchId = normalizeBranchId(req.body.branchId);
     if (branchId) {
-      const branch = await prisma.branch.findFirst({ where: { id: branchId, salonId: req.salonId, isActive: true } });
+      const branch = await prisma.branch.findFirst({ where: { id: branchId, cafeId: req.cafeId, isActive: true } });
       if (!branch) return res.status(404).json({ message: "Branch not found" });
     }
     res.status(201).json(await prisma.productCategory.create({
       data: {
-        salonId: req.salonId,
+        cafeId: req.cafeId,
         branchId: branchId || null,
         name: req.body.name,
         description: req.body.description || null,
@@ -33,8 +33,8 @@ export const registerInventoryRoutes = (ownerRouter) => {
     }));
   });
 
-  ownerRouter.patch("/inventory/categories/:id", requireFeatureEnabled("inventory"), requireSalonPermission("inventory", "edit"), validate(schemas.productCategory), async (req, res) => {
-    const category = await prisma.productCategory.findFirst({ where: { id: req.params.id, salonId: req.salonId } });
+  ownerRouter.patch("/inventory/categories/:id", requireFeatureEnabled("inventory"), requireCafePermission("inventory", "edit"), validate(schemas.productCategory), async (req, res) => {
+    const category = await prisma.productCategory.findFirst({ where: { id: req.params.id, cafeId: req.cafeId } });
     if (!category) return res.status(404).json({ message: "Category not found" });
     res.json(await prisma.productCategory.update({
       where: { id: category.id },
@@ -48,14 +48,14 @@ export const registerInventoryRoutes = (ownerRouter) => {
     }));
   });
 
-  ownerRouter.patch("/inventory/categories/:id/archive", requireFeatureEnabled("inventory"), requireSalonPermission("inventory", "delete"), async (req, res) => {
-    const category = await prisma.productCategory.findFirst({ where: { id: req.params.id, salonId: req.salonId } });
+  ownerRouter.patch("/inventory/categories/:id/archive", requireFeatureEnabled("inventory"), requireCafePermission("inventory", "delete"), async (req, res) => {
+    const category = await prisma.productCategory.findFirst({ where: { id: req.params.id, cafeId: req.cafeId } });
     if (!category) return res.status(404).json({ message: "Category not found" });
     res.json(await prisma.productCategory.update({ where: { id: category.id }, data: { isActive: false } }));
   });
 
-  ownerRouter.delete("/inventory/categories/:id", requireFeatureEnabled("inventory"), requireSalonPermission("inventory", "delete"), async (req, res) => {
-    const category = await prisma.productCategory.findFirst({ where: { id: req.params.id, salonId: req.salonId } });
+  ownerRouter.delete("/inventory/categories/:id", requireFeatureEnabled("inventory"), requireCafePermission("inventory", "delete"), async (req, res) => {
+    const category = await prisma.productCategory.findFirst({ where: { id: req.params.id, cafeId: req.cafeId } });
     if (!category) return res.status(404).json({ message: "Category not found" });
     const productCount = await prisma.product.count({ where: { categoryId: category.id } });
     if (productCount > 0) return res.status(400).json({ message: `Cannot delete category with ${productCount} product(s).` });
@@ -63,14 +63,14 @@ export const registerInventoryRoutes = (ownerRouter) => {
     res.json({ message: "Category deleted" });
   });
 
-  ownerRouter.get("/inventory/products", requireFeatureEnabled("inventory"), requireSalonPermission("inventory", "view"), async (req, res) => {
+  ownerRouter.get("/inventory/products", requireFeatureEnabled("inventory"), requireCafePermission("inventory", "view"), async (req, res) => {
     const branchId = normalizeBranchId(req.query.branchId);
     const q = req.query.q ? String(req.query.q).trim() : "";
     const categoryId = req.query.categoryId ? String(req.query.categoryId) : null;
     const productType = req.query.productType ? String(req.query.productType) : null;
     const rows = await prisma.product.findMany({
       where: {
-        salonId: req.salonId,
+        cafeId: req.cafeId,
         isActive: true,
         ...(branchId ? { OR: [{ branchId }, { branchId: null }, { stockMovements: { some: { branchId } } }] } : {}),
         ...(categoryId ? { categoryId } : {}),
@@ -89,10 +89,10 @@ export const registerInventoryRoutes = (ownerRouter) => {
     res.json(await attachBranchStock(prisma, rows, branchId));
   });
 
-  ownerRouter.post("/inventory/products", requireFeatureEnabled("inventory"), requireSalonPermission("inventory", "create"), validate(schemas.product), async (req, res) => {
+  ownerRouter.post("/inventory/products", requireFeatureEnabled("inventory"), requireCafePermission("inventory", "create"), validate(schemas.product), async (req, res) => {
     res.status(201).json(await prisma.product.create({
       data: {
-        salonId: req.salonId,
+        cafeId: req.cafeId,
         branchId: req.body.branchId || null,
         categoryId: req.body.categoryId || null,
         name: req.body.name,
@@ -134,8 +134,8 @@ export const registerInventoryRoutes = (ownerRouter) => {
     }));
   });
 
-  ownerRouter.patch("/inventory/products/:id", requireFeatureEnabled("inventory"), requireSalonPermission("inventory", "edit"), validate(schemas.product), async (req, res) => {
-    const product = await prisma.product.findFirst({ where: { id: req.params.id, salonId: req.salonId } });
+  ownerRouter.patch("/inventory/products/:id", requireFeatureEnabled("inventory"), requireCafePermission("inventory", "edit"), validate(schemas.product), async (req, res) => {
+    const product = await prisma.product.findFirst({ where: { id: req.params.id, cafeId: req.cafeId } });
     if (!product) return res.status(404).json({ message: "Product not found" });
 
     const data = {
@@ -192,7 +192,7 @@ export const registerInventoryRoutes = (ownerRouter) => {
       const result = await prisma.$transaction(async (tx) => {
         const updated = await tx.product.update({ where: { id: product.id }, data });
         await createStockMovement(tx, {
-          salonId: req.salonId,
+          cafeId: req.cafeId,
           branchId: product.branchId,
           productId: product.id,
           quantity: diff,
@@ -208,14 +208,14 @@ export const registerInventoryRoutes = (ownerRouter) => {
     }
   });
 
-  ownerRouter.patch("/inventory/products/:id/archive", requireFeatureEnabled("inventory"), requireSalonPermission("inventory", "delete"), async (req, res) => {
-    const product = await prisma.product.findFirst({ where: { id: req.params.id, salonId: req.salonId } });
+  ownerRouter.patch("/inventory/products/:id/archive", requireFeatureEnabled("inventory"), requireCafePermission("inventory", "delete"), async (req, res) => {
+    const product = await prisma.product.findFirst({ where: { id: req.params.id, cafeId: req.cafeId } });
     if (!product) return res.status(404).json({ message: "Product not found" });
     res.json(await prisma.product.update({ where: { id: product.id }, data: { isActive: false } }));
   });
 
-  ownerRouter.patch("/inventory/products/:id/stock-details", requireFeatureEnabled("inventory"), requireSalonPermission("inventory", "edit"), async (req, res) => {
-    const product = await prisma.product.findFirst({ where: { id: req.params.id, salonId: req.salonId } });
+  ownerRouter.patch("/inventory/products/:id/stock-details", requireFeatureEnabled("inventory"), requireCafePermission("inventory", "edit"), async (req, res) => {
+    const product = await prisma.product.findFirst({ where: { id: req.params.id, cafeId: req.cafeId } });
     if (!product) return res.status(404).json({ message: "Product not found" });
 
     const { currentStock, minStock, onFloor, netWeight, unit, secondaryUnit, productType } = req.body;
@@ -228,7 +228,7 @@ export const registerInventoryRoutes = (ownerRouter) => {
         const diff = newStock - Number(product.currentStock);
         data.currentStock = newStock;
         await prisma.$transaction((tx) => createStockMovement(tx, {
-          salonId: req.salonId,
+          cafeId: req.cafeId,
           branchId: product.branchId,
           productId: product.id,
           quantity: diff,
@@ -262,11 +262,11 @@ export const registerInventoryRoutes = (ownerRouter) => {
     res.json(await prisma.product.update({ where: { id: product.id }, data }));
   });
 
-  ownerRouter.post("/inventory/stock-movements", requireFeatureEnabled("inventory"), requireSalonPermission("inventory", "edit"), validate(schemas.stockMovement), async (req, res) => {
-    const branchId = req.user.salonRole !== "SALON_OWNER" && req.user.branchId ? req.user.branchId : (req.body.branchId || null);
+  ownerRouter.post("/inventory/stock-movements", requireFeatureEnabled("inventory"), requireCafePermission("inventory", "edit"), validate(schemas.stockMovement), async (req, res) => {
+    const branchId = req.user.cafeRole !== "CAFE_OWNER" && req.user.branchId ? req.user.branchId : (req.body.branchId || null);
     const sign = ["STOCK_OUT", "CONSUMABLE_USAGE"].includes(req.body.movementType) ? -1 : 1;
     const movement = await prisma.$transaction((tx) => createStockMovement(tx, {
-      salonId: req.salonId,
+      cafeId: req.cafeId,
       branchId,
       productId: req.body.productId,
       quantity: sign * req.body.quantity,
@@ -277,14 +277,14 @@ export const registerInventoryRoutes = (ownerRouter) => {
     res.status(201).json(movement);
   });
 
-  ownerRouter.get("/inventory/stock-movements", requireFeatureEnabled("inventory"), requireSalonPermission("inventory", "view"), async (req, res) => {
+  ownerRouter.get("/inventory/stock-movements", requireFeatureEnabled("inventory"), requireCafePermission("inventory", "view"), async (req, res) => {
     const branchId = normalizeBranchId(req.query.branchId);
     const productId = req.query.productId ? String(req.query.productId) : null;
     const movementType = req.query.movementType ? String(req.query.movementType) : null;
     const take = Math.min(Number(req.query.take) || 100, 500);
     const skip = Number(req.query.skip) || 0;
     const where = {
-      salonId: req.salonId,
+      cafeId: req.cafeId,
       ...(branchId ? { branchId } : {}),
       ...(productId ? { productId } : {}),
       ...(movementType ? { movementType } : {})
@@ -302,13 +302,13 @@ export const registerInventoryRoutes = (ownerRouter) => {
     res.json({ data: result, total });
   });
 
-  ownerRouter.get("/inventory/low-stock", requireFeatureEnabled("inventory"), requireSalonPermission("inventory", "view"), async (req, res) => {
+  ownerRouter.get("/inventory/low-stock", requireFeatureEnabled("inventory"), requireCafePermission("inventory", "view"), async (req, res) => {
     const branchId = normalizeBranchId(req.query.branchId);
     const q = req.query.q ? String(req.query.q).trim() : "";
     const categoryId = req.query.categoryId ? String(req.query.categoryId) : null;
     const rows = await prisma.product.findMany({
       where: {
-        salonId: req.salonId,
+        cafeId: req.cafeId,
         isActive: true,
         ...(branchId ? { OR: [{ branchId }, { branchId: null }, { stockMovements: { some: { branchId } } }] } : {}),
         ...(categoryId ? { categoryId } : {}),
@@ -326,17 +326,17 @@ export const registerInventoryRoutes = (ownerRouter) => {
     res.json(scopedRows.filter((item) => toAmount(item.currentStock) <= toAmount(item.minStock)));
   });
 
-  ownerRouter.get("/purchases/vendors", requireFeatureEnabled("inventory"), requireSalonPermission("purchases", "view"), async (req, res) => {
-    res.json(await prisma.vendor.findMany({ where: { salonId: req.salonId, isActive: true }, orderBy: { createdAt: "desc" } }));
+  ownerRouter.get("/purchases/vendors", requireFeatureEnabled("inventory"), requireCafePermission("purchases", "view"), async (req, res) => {
+    res.json(await prisma.vendor.findMany({ where: { cafeId: req.cafeId, isActive: true }, orderBy: { createdAt: "desc" } }));
   });
 
-  ownerRouter.post("/purchases/vendors", requireFeatureEnabled("inventory"), requireSalonPermission("purchases", "create"), validate(schemas.vendor), async (req, res) => {
-    const branchId = req.user.salonRole !== "SALON_OWNER" && req.user.branchId ? req.user.branchId : (req.body.branchId || null);
-    res.status(201).json(await prisma.vendor.create({ data: { salonId: req.salonId, name: req.body.name, phone: req.body.phone || null, email: req.body.email || null, address: req.body.address || null, notes: req.body.notes || null, branchId } }));
+  ownerRouter.post("/purchases/vendors", requireFeatureEnabled("inventory"), requireCafePermission("purchases", "create"), validate(schemas.vendor), async (req, res) => {
+    const branchId = req.user.cafeRole !== "CAFE_OWNER" && req.user.branchId ? req.user.branchId : (req.body.branchId || null);
+    res.status(201).json(await prisma.vendor.create({ data: { cafeId: req.cafeId, name: req.body.name, phone: req.body.phone || null, email: req.body.email || null, address: req.body.address || null, notes: req.body.notes || null, branchId } }));
   });
 
-  ownerRouter.patch("/purchases/vendors/:id", requireFeatureEnabled("inventory"), requireSalonPermission("purchases", "edit"), validate(schemas.vendor), async (req, res) => {
-    const vendor = await prisma.vendor.findFirst({ where: { id: req.params.id, salonId: req.salonId } });
+  ownerRouter.patch("/purchases/vendors/:id", requireFeatureEnabled("inventory"), requireCafePermission("purchases", "edit"), validate(schemas.vendor), async (req, res) => {
+    const vendor = await prisma.vendor.findFirst({ where: { id: req.params.id, cafeId: req.cafeId } });
     if (!vendor) return res.status(404).json({ message: "Vendor not found" });
     res.json(await prisma.vendor.update({
       where: { id: vendor.id },
@@ -348,8 +348,8 @@ export const registerInventoryRoutes = (ownerRouter) => {
     }));
   });
 
-  ownerRouter.get("/purchases/vendors/:vendorId/items", requireFeatureEnabled("inventory"), requireSalonPermission("purchases", "view"), async (req, res) => {
-    const vendor = await prisma.vendor.findFirst({ where: { id: req.params.vendorId, salonId: req.salonId } });
+  ownerRouter.get("/purchases/vendors/:vendorId/items", requireFeatureEnabled("inventory"), requireCafePermission("purchases", "view"), async (req, res) => {
+    const vendor = await prisma.vendor.findFirst({ where: { id: req.params.vendorId, cafeId: req.cafeId } });
     if (!vendor) return res.status(404).json({ message: "Vendor not found" });
     res.json(await prisma.vendorItem.findMany({
       where: { vendorId: req.params.vendorId },
@@ -358,8 +358,8 @@ export const registerInventoryRoutes = (ownerRouter) => {
     }));
   });
 
-  ownerRouter.post("/purchases/vendors/:vendorId/items", requireFeatureEnabled("inventory"), requireSalonPermission("purchases", "edit"), validate(schemas.vendorItem), async (req, res) => {
-    const vendor = await prisma.vendor.findFirst({ where: { id: req.params.vendorId, salonId: req.salonId } });
+  ownerRouter.post("/purchases/vendors/:vendorId/items", requireFeatureEnabled("inventory"), requireCafePermission("purchases", "edit"), validate(schemas.vendorItem), async (req, res) => {
+    const vendor = await prisma.vendor.findFirst({ where: { id: req.params.vendorId, cafeId: req.cafeId } });
     if (!vendor) return res.status(404).json({ message: "Vendor not found" });
     res.status(201).json(await prisma.vendorItem.create({
       data: {
@@ -371,9 +371,9 @@ export const registerInventoryRoutes = (ownerRouter) => {
     }));
   });
 
-  ownerRouter.patch("/purchases/vendor-items/:id", requireFeatureEnabled("inventory"), requireSalonPermission("purchases", "edit"), async (req, res) => {
+  ownerRouter.patch("/purchases/vendor-items/:id", requireFeatureEnabled("inventory"), requireCafePermission("purchases", "edit"), async (req, res) => {
     const vendorItem = await prisma.vendorItem.findFirst({ where: { id: req.params.id }, include: { vendor: true } });
-    if (!vendorItem || vendorItem.vendor?.salonId !== req.salonId) return res.status(404).json({ message: "Vendor item not found" });
+    if (!vendorItem || vendorItem.vendor?.cafeId !== req.cafeId) return res.status(404).json({ message: "Vendor item not found" });
     res.json(await prisma.vendorItem.update({
       where: { id: req.params.id },
       data: {
@@ -383,33 +383,33 @@ export const registerInventoryRoutes = (ownerRouter) => {
     }));
   });
 
-  ownerRouter.delete("/purchases/vendor-items/:id", requireFeatureEnabled("inventory"), requireSalonPermission("purchases", "edit"), async (req, res) => {
+  ownerRouter.delete("/purchases/vendor-items/:id", requireFeatureEnabled("inventory"), requireCafePermission("purchases", "edit"), async (req, res) => {
     const vendorItem = await prisma.vendorItem.findFirst({ where: { id: req.params.id } });
     if (!vendorItem) return res.status(404).json({ message: "Vendor item not found" });
-    const vendor = await prisma.vendor.findFirst({ where: { id: vendorItem.vendorId, salonId: req.salonId } });
+    const vendor = await prisma.vendor.findFirst({ where: { id: vendorItem.vendorId, cafeId: req.cafeId } });
     if (!vendor) return res.status(404).json({ message: "Vendor item not found" });
     await prisma.vendorItem.delete({ where: { id: req.params.id } });
     res.json({ success: true });
   });
 
-  ownerRouter.get("/purchases/orders", requireFeatureEnabled("inventory"), requireSalonPermission("purchases", "view"), async (req, res) => {
+  ownerRouter.get("/purchases/orders", requireFeatureEnabled("inventory"), requireCafePermission("purchases", "view"), async (req, res) => {
     const branchId = normalizeBranchId(req.query.branchId);
     res.json(await prisma.purchaseOrder.findMany({
-      where: { salonId: req.salonId, ...(branchId ? { branchId } : {}) },
+      where: { cafeId: req.cafeId, ...(branchId ? { branchId } : {}) },
       include: { vendor: true, branch: true, items: { include: { product: true } } },
       orderBy: { orderedAt: "desc" }
     }));
   });
 
-  ownerRouter.post("/purchases/orders", requireFeatureEnabled("inventory"), requireSalonPermission("purchases", "create"), validate(schemas.purchaseOrder), async (req, res) => {
-    const branchId = req.user.salonRole !== "SALON_OWNER" && req.user.branchId ? req.user.branchId : (req.body.branchId || null);
+  ownerRouter.post("/purchases/orders", requireFeatureEnabled("inventory"), requireCafePermission("purchases", "create"), validate(schemas.purchaseOrder), async (req, res) => {
+    const branchId = req.user.cafeRole !== "CAFE_OWNER" && req.user.branchId ? req.user.branchId : (req.body.branchId || null);
     const order = await prisma.$transaction(async (tx) => {
-      const orderNumber = await nextNumber(tx, "purchaseOrder", req.salonId, "PO");
+      const orderNumber = await nextNumber(tx, "purchaseOrder", req.cafeId, "PO");
       const totalCost = req.body.items.reduce((sum, item) => sum + toAmount(item.unitCost) * toAmount(item.quantityOrdered), 0);
       const status = req.body.status || "DRAFT";
       return tx.purchaseOrder.create({
         data: {
-          salonId: req.salonId,
+          cafeId: req.cafeId,
           branchId,
           vendorId: req.body.vendorId,
           createdByUserId: req.user.id,
@@ -432,9 +432,9 @@ export const registerInventoryRoutes = (ownerRouter) => {
     res.status(201).json(order);
   });
 
-  ownerRouter.patch("/purchases/orders/:id/approve", requireFeatureEnabled("inventory"), requireSalonPermission("purchases", "edit"), async (req, res) => {
+  ownerRouter.patch("/purchases/orders/:id/approve", requireFeatureEnabled("inventory"), requireCafePermission("purchases", "edit"), async (req, res) => {
     const order = await prisma.purchaseOrder.findFirst({
-      where: { id: req.params.id, salonId: req.salonId }
+      where: { id: req.params.id, cafeId: req.cafeId }
     });
     if (!order) return res.status(404).json({ message: "Purchase order not found" });
 
@@ -457,9 +457,9 @@ export const registerInventoryRoutes = (ownerRouter) => {
     res.json(updated);
   });
 
-  ownerRouter.patch("/purchases/orders/:id/reject", requireFeatureEnabled("inventory"), requireSalonPermission("purchases", "edit"), async (req, res) => {
+  ownerRouter.patch("/purchases/orders/:id/reject", requireFeatureEnabled("inventory"), requireCafePermission("purchases", "edit"), async (req, res) => {
     const order = await prisma.purchaseOrder.findFirst({
-      where: { id: req.params.id, salonId: req.salonId }
+      where: { id: req.params.id, cafeId: req.cafeId }
     });
     if (!order) return res.status(404).json({ message: "Purchase order not found" });
 
@@ -482,9 +482,9 @@ export const registerInventoryRoutes = (ownerRouter) => {
     res.json(updated);
   });
 
-  ownerRouter.post("/purchases/orders/:id/receive", requireFeatureEnabled("inventory"), requireSalonPermission("purchases", "edit"), validate(schemas.purchaseReceive), async (req, res) => {
+  ownerRouter.post("/purchases/orders/:id/receive", requireFeatureEnabled("inventory"), requireCafePermission("purchases", "edit"), validate(schemas.purchaseReceive), async (req, res) => {
     const order = await prisma.purchaseOrder.findFirst({
-      where: { id: req.params.id, salonId: req.salonId },
+      where: { id: req.params.id, cafeId: req.cafeId },
       include: { items: true }
     });
     if (!order) return res.status(404).json({ message: "Purchase order not found" });
@@ -499,7 +499,7 @@ export const registerInventoryRoutes = (ownerRouter) => {
         }
         await tx.purchaseOrderItem.update({ where: { id: orderItem.id }, data: { quantityReceived: nextReceived } });
         await createStockMovement(tx, {
-          salonId: req.salonId,
+          cafeId: req.cafeId,
           branchId: order.branchId,
           productId: orderItem.productId,
           quantity: item.quantityReceived,
@@ -520,14 +520,14 @@ export const registerInventoryRoutes = (ownerRouter) => {
     res.json(updated);
   });
 
-  ownerRouter.post("/purchases/transfers", requireFeatureEnabled("inventory"), requireSalonPermission("purchases", "create"), validate(schemas.stockTransfer), async (req, res) => {
+  ownerRouter.post("/purchases/transfers", requireFeatureEnabled("inventory"), requireCafePermission("purchases", "create"), validate(schemas.stockTransfer), async (req, res) => {
     if (req.body.fromBranchId === req.body.toBranchId) {
       return res.status(400).json({ message: "Destination branch must be different from the source branch" });
     }
     const transfer = await prisma.$transaction(async (tx) => {
       const created = await tx.stockTransfer.create({
         data: {
-          salonId: req.salonId,
+          cafeId: req.cafeId,
           fromBranchId: req.body.fromBranchId,
           toBranchId: req.body.toBranchId,
           createdByUserId: req.user.id,
@@ -538,7 +538,7 @@ export const registerInventoryRoutes = (ownerRouter) => {
       });
       for (const item of req.body.items) {
         await createStockMovement(tx, {
-          salonId: req.salonId,
+          cafeId: req.cafeId,
           branchId: req.body.fromBranchId,
           productId: item.productId,
           quantity: -item.quantity,
@@ -548,7 +548,7 @@ export const registerInventoryRoutes = (ownerRouter) => {
           referenceId: created.id
         });
         await createStockMovement(tx, {
-          salonId: req.salonId,
+          cafeId: req.cafeId,
           branchId: req.body.toBranchId,
           productId: item.productId,
           quantity: item.quantity,
@@ -563,17 +563,17 @@ export const registerInventoryRoutes = (ownerRouter) => {
     res.status(201).json(transfer);
   });
 
-  ownerRouter.post("/purchases/reconciliation", requireFeatureEnabled("inventory"), requireSalonPermission("purchases", "edit"), validate(schemas.stockReconciliation), async (req, res) => {
-    const branchId = req.user.salonRole !== "SALON_OWNER" && req.user.branchId ? req.user.branchId : req.body.branchId;
+  ownerRouter.post("/purchases/reconciliation", requireFeatureEnabled("inventory"), requireCafePermission("purchases", "edit"), validate(schemas.stockReconciliation), async (req, res) => {
+    const branchId = req.user.cafeRole !== "CAFE_OWNER" && req.user.branchId ? req.user.branchId : req.body.branchId;
     if (!branchId) {
       return res.status(400).json({ message: "Branch is required for stock reconciliation" });
     }
     const result = await prisma.$transaction(async (tx) => {
       const reconciliation = await tx.stockReconciliation.create({
-        data: { salonId: req.salonId, branchId, note: req.body.note || null }
+        data: { cafeId: req.cafeId, branchId, note: req.body.note || null }
       });
       for (const item of req.body.items) {
-        const product = await tx.product.findFirst({ where: { id: item.productId, salonId: req.salonId } });
+        const product = await tx.product.findFirst({ where: { id: item.productId, cafeId: req.cafeId } });
         if (!product) {
           const err = new Error("Product not found");
           err.status = 404;
@@ -587,7 +587,7 @@ export const registerInventoryRoutes = (ownerRouter) => {
         });
         if (variance !== 0) {
           await createStockMovement(tx, {
-            salonId: req.salonId,
+            cafeId: req.cafeId,
             branchId,
             productId: product.id,
             quantity: variance,
@@ -604,7 +604,7 @@ export const registerInventoryRoutes = (ownerRouter) => {
     res.status(201).json(result);
   });
 
-  ownerRouter.get("/inventory/top-selling-items", requireFeatureEnabled("inventory"), requireSalonPermission("inventory", "view"), async (req, res) => {
+  ownerRouter.get("/inventory/top-selling-items", requireFeatureEnabled("inventory"), requireCafePermission("inventory", "view"), async (req, res) => {
     try {
       const branchId = normalizeBranchId(req.query.branchId);
       const grouped = await prisma.invoiceItem.groupBy({
@@ -612,7 +612,7 @@ export const registerInventoryRoutes = (ownerRouter) => {
         where: {
           itemType: 'PRODUCT',
           productId: { not: null },
-          invoice: { salonId: req.salonId, ...(branchId ? { branchId } : {}) }
+          invoice: { cafeId: req.cafeId, ...(branchId ? { branchId } : {}) }
         },
         _sum: { qty: true },
         orderBy: { _sum: { qty: 'desc' } },

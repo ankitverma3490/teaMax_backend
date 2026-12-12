@@ -1,13 +1,13 @@
 import { prisma } from "../../../lib/prisma.js";
-import { requireSalonPermission } from "../../../middlewares/rbac.js";
+import { requireCafePermission } from "../../../middlewares/rbac.js";
 import { schemas, validate } from "../../../middlewares/validate.js";
 
 const DEFAULT_SERVICE_CONVERSION_RATIO = 1;
 const DEFAULT_CASH_CONVERSION_RATIO = 0.50;
 
 const toNumber = (v) => Number(v || 0);
-const readAffiliateRatios = async (tx, salonId) => {
-  const setting = await tx.salonSetting.findFirst({ where: { salonId, branchId: null } });
+const readAffiliateRatios = async (tx, cafeId) => {
+  const setting = await tx.cafeSetting.findFirst({ where: { cafeId, branchId: null } });
   const referralSettings = setting?.advancedSettings?.referralSettings || {};
   return {
     service: Math.max(0.01, toNumber(referralSettings.affiliateServiceCreditValue) || DEFAULT_SERVICE_CONVERSION_RATIO),
@@ -15,7 +15,7 @@ const readAffiliateRatios = async (tx, salonId) => {
   };
 };
 
-const buildAffiliateCode = async (tx, salonId) => {
+const buildAffiliateCode = async (tx, cafeId) => {
   const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
   let code;
   let exists = true;
@@ -27,7 +27,7 @@ const buildAffiliateCode = async (tx, salonId) => {
       code += chars.charAt(Math.floor(Math.random() * chars.length));
     }
     const existing = await tx.coupon.findUnique({
-      where: { salonId_code: { salonId, code } }
+      where: { cafeId_code: { cafeId, code } }
     }).catch(() => null);
     if (!existing) exists = false;
   }
@@ -46,16 +46,16 @@ const normalizePhone = (value) => {
   return `+91${digits}`;
 };
 
-const ensureAffiliateArtifacts = async (tx, { salonId, partnerId, code }) => {
+const ensureAffiliateArtifacts = async (tx, { cafeId, partnerId, code }) => {
   if (!partnerId || !code) return;
   await tx.affiliateCreditWallet.upsert({
-    where: { salonId_partnerId: { salonId, partnerId } },
-    create: { salonId, partnerId, balance: 0, totalEarned: 0, totalRedeemed: 0 },
+    where: { cafeId_partnerId: { cafeId, partnerId } },
+    create: { cafeId, partnerId, balance: 0, totalEarned: 0, totalRedeemed: 0 },
     update: {}
   });
   await tx.referralCode.upsert({
-    where: { salonId_code: { salonId, code } },
-    create: { salonId, customerId: partnerId, code, status: "ACTIVE" },
+    where: { cafeId_code: { cafeId, code } },
+    create: { cafeId, customerId: partnerId, code, status: "ACTIVE" },
     update: { customerId: partnerId, status: "ACTIVE" }
   });
 };
@@ -68,11 +68,11 @@ export const registerReferralRoutes = (ownerRouter) => {
   // ──────────────────────────────────────────────────────────────
   ownerRouter.get(
     `${prefix}/coupons/next-code`,
-    requireSalonPermission("couponsGiftCards", "view"),
+    requireCafePermission("couponsGiftCards", "view"),
     async (req, res, next) => {
       try {
-        const salonId = req.salonId;
-        const code = await buildAffiliateCode(prisma, salonId);
+        const cafeId = req.cafeId;
+        const code = await buildAffiliateCode(prisma, cafeId);
         res.json({ code });
       } catch (err) { next(err); }
     }
@@ -83,11 +83,11 @@ export const registerReferralRoutes = (ownerRouter) => {
   // ──────────────────────────────────────────────────────────────
   ownerRouter.post(
     `${prefix}/coupons`,
-    requireSalonPermission("couponsGiftCards", "edit"),
+    requireCafePermission("couponsGiftCards", "edit"),
     validate(schemas.createReferralCoupon),
     async (req, res, next) => {
       try {
-        const salonId = req.salonId;
+        const cafeId = req.cafeId;
         const b = req.body;
 
         if (b.partnerCreditType && !b.partnerCreditValue && b.partnerCreditValue !== 0) {
@@ -98,10 +98,10 @@ export const registerReferralRoutes = (ownerRouter) => {
         }
 
         const coupon = await prisma.$transaction(async (tx) => {
-          const code = b.code?.trim() ? b.code.trim().toUpperCase() : await buildAffiliateCode(tx, salonId);
+          const code = b.code?.trim() ? b.code.trim().toUpperCase() : await buildAffiliateCode(tx, cafeId);
           const created = await tx.coupon.create({
             data: {
-              salonId,
+              cafeId,
               branchId: b.branchId || null,
               code,
               title: b.title.trim(),
@@ -133,7 +133,7 @@ export const registerReferralRoutes = (ownerRouter) => {
             });
           }
 
-          await ensureAffiliateArtifacts(tx, { salonId, partnerId: b.partnerCustomerId || null, code });
+          await ensureAffiliateArtifacts(tx, { cafeId, partnerId: b.partnerCustomerId || null, code });
 
           return created;
         });
@@ -153,11 +153,11 @@ export const registerReferralRoutes = (ownerRouter) => {
 
   ownerRouter.post(
     `${prefix}/partners/onboard`,
-    requireSalonPermission("couponsGiftCards", "edit"),
+    requireCafePermission("couponsGiftCards", "edit"),
     validate(schemas.onboardReferralPartner),
     async (req, res, next) => {
       try {
-        const salonId = req.salonId;
+        const cafeId = req.cafeId;
         const b = req.body;
 
         const result = await prisma.$transaction(async (tx) => {
@@ -165,16 +165,16 @@ export const registerReferralRoutes = (ownerRouter) => {
           let partner = null;
 
           if (partnerId) {
-            partner = await tx.customer.findFirst({ where: { id: partnerId, salonId } });
+            partner = await tx.customer.findFirst({ where: { id: partnerId, cafeId } });
             if (!partner) throw Object.assign(new Error("Partner customer not found"), { status: 404 });
           } else {
             const phone = normalizePhone(b.phone);
             if (!phone) throw Object.assign(new Error("Valid phone number is required"), { status: 400 });
-            partner = await tx.customer.findFirst({ where: { salonId, phone } });
+            partner = await tx.customer.findFirst({ where: { cafeId, phone } });
             if (!partner) {
               partner = await tx.customer.create({
                 data: {
-                  salonId,
+                  cafeId,
                   branchId: b.branchId || null,
                   name: b.name.trim(),
                   phone,
@@ -187,10 +187,10 @@ export const registerReferralRoutes = (ownerRouter) => {
             partnerId = partner.id;
           }
 
-          const code = await buildAffiliateCode(tx, salonId);
+          const code = await buildAffiliateCode(tx, cafeId);
           const coupon = await tx.coupon.create({
             data: {
-              salonId,
+              cafeId,
               branchId: b.branchId || null,
               code,
               title: b.title?.trim() || `${partner.name} Affiliate Code`,
@@ -221,7 +221,7 @@ export const registerReferralRoutes = (ownerRouter) => {
             });
           }
 
-          await ensureAffiliateArtifacts(tx, { salonId, partnerId, code });
+          await ensureAffiliateArtifacts(tx, { cafeId, partnerId, code });
 
           return { partner, coupon };
         });
@@ -236,16 +236,16 @@ export const registerReferralRoutes = (ownerRouter) => {
   // ──────────────────────────────────────────────────────────────
   ownerRouter.patch(
     `${prefix}/coupons/:couponId`,
-    requireSalonPermission("couponsGiftCards", "edit"),
+    requireCafePermission("couponsGiftCards", "edit"),
     validate(schemas.updateReferralCoupon),
     async (req, res, next) => {
       try {
-        const salonId = req.salonId;
+        const cafeId = req.cafeId;
         const { couponId } = req.params;
         const b = req.body;
 
         const existing = await prisma.coupon.findFirst({
-          where: { id: couponId, salonId, isReferral: true },
+          where: { id: couponId, cafeId, isReferral: true },
         });
         if (!existing) {
           return res.status(404).json({ message: "Referral coupon not found" });
@@ -296,7 +296,7 @@ export const registerReferralRoutes = (ownerRouter) => {
 
           const refreshed = await tx.coupon.findUnique({ where: { id: couponId } });
           await ensureAffiliateArtifacts(tx, {
-            salonId,
+            cafeId,
             partnerId: refreshed?.partnerCustomerId || null,
             code: refreshed?.code || null
           });
@@ -320,14 +320,14 @@ export const registerReferralRoutes = (ownerRouter) => {
   // ──────────────────────────────────────────────────────────────
   ownerRouter.delete(
     `${prefix}/coupons/:couponId`,
-    requireSalonPermission("couponsGiftCards", "edit"),
+    requireCafePermission("couponsGiftCards", "edit"),
     async (req, res, next) => {
       try {
-        const salonId = req.salonId;
+        const cafeId = req.cafeId;
         const { couponId } = req.params;
 
         const coupon = await prisma.coupon.findFirst({
-          where: { id: couponId, salonId, isReferral: true },
+          where: { id: couponId, cafeId, isReferral: true },
         });
         if (!coupon) {
           return res.status(404).json({ message: "Referral coupon not found" });
@@ -338,7 +338,7 @@ export const registerReferralRoutes = (ownerRouter) => {
           await tx.referralCouponService.deleteMany({ where: { couponId } });
           await tx.couponRedemption.deleteMany({ where: { couponId } });
           if (coupon.code) {
-            await tx.referralCode.deleteMany({ where: { salonId, code: coupon.code } });
+            await tx.referralCode.deleteMany({ where: { cafeId, code: coupon.code } });
           }
           await tx.coupon.delete({ where: { id: couponId } });
         });
@@ -353,13 +353,13 @@ export const registerReferralRoutes = (ownerRouter) => {
   // ──────────────────────────────────────────────────────────────
   ownerRouter.get(
     `${prefix}/coupons`,
-    requireSalonPermission("couponsGiftCards", "view"),
+    requireCafePermission("couponsGiftCards", "view"),
     async (req, res, next) => {
       try {
-        const salonId = req.salonId;
+        const cafeId = req.cafeId;
         const { search, includeArchived, branchId } = req.query;
 
-        const where = { salonId, isReferral: true };
+        const where = { cafeId, isReferral: true };
         if (branchId) where.OR = [{ branchId: String(branchId) }, { branchId: null }];
         if (includeArchived !== "true") where.isArchived = false;
         if (search) {
@@ -390,10 +390,10 @@ export const registerReferralRoutes = (ownerRouter) => {
   // ──────────────────────────────────────────────────────────────
   ownerRouter.post(
     `${prefix}/coupons/validate`,
-    requireSalonPermission("pos", "create"),
+    requireCafePermission("pos", "create"),
     async (req, res, next) => {
       try {
-        const salonId = req.salonId;
+        const cafeId = req.cafeId;
         const { code, branchId, itemDrafts, customerId } = req.body;
 
         if (!code || typeof code !== "string") {
@@ -404,7 +404,7 @@ export const registerReferralRoutes = (ownerRouter) => {
         }
 
         const coupon = await prisma.coupon.findFirst({
-          where: { salonId, code: code.trim().toUpperCase(), isArchived: false },
+          where: { cafeId, code: code.trim().toUpperCase(), isArchived: false },
           include: {
             eligibleCategories: true,
             eligibleServices: true,
@@ -520,7 +520,7 @@ export const registerReferralRoutes = (ownerRouter) => {
           return res.status(400).json({ message: `Minimum bill amount of ₹${coupon.minBillAmount} not reached. Current eligible amount: ₹${totalEligibleAmount.toFixed(2)}` });
         }
 
-        const ratios = await readAffiliateRatios(prisma, salonId);
+        const ratios = await readAffiliateRatios(prisma, cafeId);
 
         res.json({
           coupon: {
@@ -550,24 +550,24 @@ export const registerReferralRoutes = (ownerRouter) => {
   // ──────────────────────────────────────────────────────────────
   ownerRouter.get(
     `${prefix}/wallets/:partnerId`,
-    requireSalonPermission("customers", "edit"),
+    requireCafePermission("customers", "edit"),
     async (req, res, next) => {
       try {
-        const salonId = req.salonId;
+        const cafeId = req.cafeId;
         const { partnerId } = req.params;
         const { page = 1, limit = 50 } = req.query;
 
         let wallet = await prisma.affiliateCreditWallet.findUnique({
-          where: { salonId_partnerId: { salonId, partnerId } },
+          where: { cafeId_partnerId: { cafeId, partnerId } },
         });
 
         if (!wallet) {
-          const partnerExists = await prisma.customer.findFirst({ where: { id: partnerId, salonId } });
+          const partnerExists = await prisma.customer.findFirst({ where: { id: partnerId, cafeId } });
           if (!partnerExists) {
             return res.status(404).json({ message: "Partner not found" });
           }
           wallet = await prisma.affiliateCreditWallet.create({
-            data: { salonId, partnerId, balance: 0, totalEarned: 0, totalRedeemed: 0 },
+            data: { cafeId, partnerId, balance: 0, totalEarned: 0, totalRedeemed: 0 },
           });
         }
 
@@ -600,13 +600,13 @@ export const registerReferralRoutes = (ownerRouter) => {
   // ──────────────────────────────────────────────────────────────
   ownerRouter.get(
     `${prefix}/wallets`,
-    requireSalonPermission("customers", "edit"),
+    requireCafePermission("customers", "edit"),
     async (req, res, next) => {
       try {
-        const salonId = req.salonId;
+        const cafeId = req.cafeId;
         const { search, branchId } = req.query;
 
-        const where = { salonId };
+        const where = { cafeId };
         if (branchId) where.partner = { branchId: String(branchId) };
         if (search) {
           where.partner = {
@@ -639,10 +639,10 @@ export const registerReferralRoutes = (ownerRouter) => {
   // ──────────────────────────────────────────────────────────────
   ownerRouter.post(
     `${prefix}/wallets/:partnerId/redeem-service`,
-    requireSalonPermission("pos", "create"),
+    requireCafePermission("pos", "create"),
     async (req, res, next) => {
       try {
-        const salonId = req.salonId;
+        const cafeId = req.cafeId;
         const { partnerId } = req.params;
         const { amount, invoiceId, note } = req.body;
 
@@ -652,7 +652,7 @@ export const registerReferralRoutes = (ownerRouter) => {
         }
 
         const wallet = await prisma.affiliateCreditWallet.findUnique({
-          where: { salonId_partnerId: { salonId, partnerId } },
+          where: { cafeId_partnerId: { cafeId, partnerId } },
         });
         if (!wallet) {
           return res.status(404).json({ message: "Affiliate wallet not found" });
@@ -682,7 +682,7 @@ export const registerReferralRoutes = (ownerRouter) => {
 
           const transaction = await tx.affiliateCreditTransaction.create({
             data: {
-              salonId,
+              cafeId,
               walletId: wallet.id,
               type: "REDEEM_SERVICE",
               amount: redeemAmount,
@@ -694,7 +694,7 @@ export const registerReferralRoutes = (ownerRouter) => {
           return { wallet: updatedWallet, transaction };
         });
 
-        const ratios = await readAffiliateRatios(prisma, salonId);
+        const ratios = await readAffiliateRatios(prisma, cafeId);
         res.json({ ...result, serviceConversionRatio: ratios.service, cashConversionRatio: ratios.cash });
       } catch (err) { next(err); }
     }
@@ -705,10 +705,10 @@ export const registerReferralRoutes = (ownerRouter) => {
   // ──────────────────────────────────────────────────────────────
   ownerRouter.post(
     `${prefix}/wallets/:partnerId/payout`,
-    requireSalonPermission("customers", "edit"),
+    requireCafePermission("customers", "edit"),
     async (req, res, next) => {
       try {
-        const salonId = req.salonId;
+        const cafeId = req.cafeId;
         const { partnerId } = req.params;
         const { creditsRedeemed } = req.body;
 
@@ -718,7 +718,7 @@ export const registerReferralRoutes = (ownerRouter) => {
         }
 
         const wallet = await prisma.affiliateCreditWallet.findUnique({
-          where: { salonId_partnerId: { salonId, partnerId } },
+          where: { cafeId_partnerId: { cafeId, partnerId } },
         });
         if (!wallet) {
           return res.status(404).json({ message: "Affiliate wallet not found" });
@@ -742,7 +742,7 @@ export const registerReferralRoutes = (ownerRouter) => {
             );
           }
 
-          const ratios = await readAffiliateRatios(tx, salonId);
+          const ratios = await readAffiliateRatios(tx, cafeId);
           const cashAmount = credits * ratios.cash;
           const newBalance = Number(freshWallet.balance) - credits;
 
@@ -756,7 +756,7 @@ export const registerReferralRoutes = (ownerRouter) => {
 
           await tx.affiliateCreditTransaction.create({
             data: {
-              salonId,
+              cafeId,
               walletId: wallet.id,
               type: "CASH_WITHDRAWAL",
               amount: credits,
@@ -766,7 +766,7 @@ export const registerReferralRoutes = (ownerRouter) => {
 
           const payoutRequest = await tx.creditPayoutRequest.create({
             data: {
-              salonId,
+              cafeId,
               walletId: wallet.id,
               partnerId,
               creditsRedeemed: credits,
@@ -789,13 +789,13 @@ export const registerReferralRoutes = (ownerRouter) => {
   // ──────────────────────────────────────────────────────────────
   ownerRouter.get(
     `${prefix}/payouts`,
-    requireSalonPermission("customers", "edit"),
+    requireCafePermission("customers", "edit"),
     async (req, res, next) => {
       try {
-        const salonId = req.salonId;
+        const cafeId = req.cafeId;
         const { status, branchId, page = 1, limit = 50 } = req.query;
 
-        const where = { salonId };
+        const where = { cafeId };
         if (status) where.status = status;
         if (branchId) where.partner = { branchId: String(branchId) };
 
@@ -831,10 +831,10 @@ export const registerReferralRoutes = (ownerRouter) => {
   // ──────────────────────────────────────────────────────────────
   ownerRouter.patch(
     `${prefix}/payouts/:payoutId`,
-    requireSalonPermission("customers", "edit"),
+    requireCafePermission("customers", "edit"),
     async (req, res, next) => {
       try {
-        const salonId = req.salonId;
+        const cafeId = req.cafeId;
         const { payoutId } = req.params;
         const { status, rejectionReason } = req.body;
 
@@ -843,7 +843,7 @@ export const registerReferralRoutes = (ownerRouter) => {
         }
 
         const payout = await prisma.creditPayoutRequest.findFirst({
-          where: { id: payoutId, salonId },
+          where: { id: payoutId, cafeId },
         });
         if (!payout) {
           return res.status(404).json({ message: "Payout request not found" });
@@ -878,7 +878,7 @@ export const registerReferralRoutes = (ownerRouter) => {
 
             await tx.affiliateCreditTransaction.create({
               data: {
-                salonId,
+                cafeId,
                 walletId: payout.walletId,
                 type: "MANUAL_ADJUSTMENT",
                 amount: Number(payout.creditsRedeemed),

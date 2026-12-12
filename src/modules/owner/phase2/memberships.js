@@ -2,34 +2,34 @@ import { prisma } from "../../../lib/prisma.js";
 import { logCustomerTimeline, normalizeBranchId } from "../../../lib/phase2.js";
 import { createPosInvoice } from "../../../lib/pos.js";
 import { attemptCustomerTemplateEmail } from "../../../lib/emailNotifications.js";
-import { requireSalonPermission } from "../../../middlewares/rbac.js";
+import { requireCafePermission } from "../../../middlewares/rbac.js";
 import { schemas, validate } from "../../../middlewares/validate.js";
 
 export const registerMembershipRoutes = (ownerRouter) => {
-  ownerRouter.get("/memberships/plans", requireSalonPermission("memberships", "view"), async (req, res) => {
+  ownerRouter.get("/memberships/plans", requireCafePermission("memberships", "view"), async (req, res) => {
     const branchId = req.query.branchId ? String(req.query.branchId) : null;
-    res.json(await prisma.membershipPlan.findMany({ where: { salonId: req.salonId, isActive: true, ...(branchId ? { OR: [{ branchId }, { branchId: null }] } : {}) }, include: { services: { include: { service: true } } } }));
+    res.json(await prisma.membershipPlan.findMany({ where: { cafeId: req.cafeId, isActive: true, ...(branchId ? { OR: [{ branchId }, { branchId: null }] } : {}) }, include: { services: { include: { service: true } } } }));
   });
 
-  ownerRouter.get("/memberships", requireSalonPermission("memberships", "view"), async (req, res) => {
+  ownerRouter.get("/memberships", requireCafePermission("memberships", "view"), async (req, res) => {
     const branchId = req.query.branchId ? String(req.query.branchId) : null;
-    res.json(await prisma.membershipPlan.findMany({ where: { salonId: req.salonId, ...(branchId ? { OR: [{ branchId }, { branchId: null }] } : {}) }, include: { services: { include: { service: true } } }, orderBy: { createdAt: "desc" } }));
+    res.json(await prisma.membershipPlan.findMany({ where: { cafeId: req.cafeId, ...(branchId ? { OR: [{ branchId }, { branchId: null }] } : {}) }, include: { services: { include: { service: true } } }, orderBy: { createdAt: "desc" } }));
   });
 
-  ownerRouter.get("/memberships/:id", requireSalonPermission("memberships", "view"), async (req, res) => {
+  ownerRouter.get("/memberships/:id", requireCafePermission("memberships", "view"), async (req, res) => {
     const plan = await prisma.membershipPlan.findFirst({
-      where: { id: req.params.id, salonId: req.salonId },
+      where: { id: req.params.id, cafeId: req.cafeId },
       include: { services: { include: { service: true } } }
     });
     if (!plan) return res.status(404).json({ message: "Membership plan not found" });
     res.json(plan);
   });
 
-  ownerRouter.post("/memberships", requireSalonPermission("memberships", "create"), validate(schemas.membershipPlan), async (req, res) => {
+  ownerRouter.post("/memberships", requireCafePermission("memberships", "create"), validate(schemas.membershipPlan), async (req, res) => {
     const created = await prisma.$transaction(async (tx) => {
       const plan = await tx.membershipPlan.create({
         data: {
-          salonId: req.salonId,
+          cafeId: req.cafeId,
           branchId: req.body.branchId || null,
           name: req.body.name,
           price: req.body.price,
@@ -55,8 +55,8 @@ export const registerMembershipRoutes = (ownerRouter) => {
     res.status(201).json(created);
   });
 
-  ownerRouter.patch("/memberships/:id", requireSalonPermission("memberships", "edit"), validate(schemas.membershipPlan), async (req, res) => {
-    const plan = await prisma.membershipPlan.findFirst({ where: { id: req.params.id, salonId: req.salonId } });
+  ownerRouter.patch("/memberships/:id", requireCafePermission("memberships", "edit"), validate(schemas.membershipPlan), async (req, res) => {
+    const plan = await prisma.membershipPlan.findFirst({ where: { id: req.params.id, cafeId: req.cafeId } });
     if (!plan) return res.status(404).json({ message: "Membership plan not found" });
     const updated = await prisma.$transaction(async (tx) => {
       await tx.membershipPlan.update({
@@ -88,9 +88,9 @@ export const registerMembershipRoutes = (ownerRouter) => {
     res.json(updated);
   });
 
-  ownerRouter.delete("/memberships/:id", requireSalonPermission("memberships", "delete"), async (req, res) => {
+  ownerRouter.delete("/memberships/:id", requireCafePermission("memberships", "delete"), async (req, res) => {
     try {
-      const plan = await prisma.membershipPlan.findFirst({ where: { id: req.params.id, salonId: req.salonId } });
+      const plan = await prisma.membershipPlan.findFirst({ where: { id: req.params.id, cafeId: req.cafeId } });
       if (!plan) return res.status(404).json({ message: "Membership plan not found" });
       const assignedCount = await prisma.customerMembership.count({ where: { membershipPlanId: plan.id } });
       if (assignedCount > 0) return res.status(400).json({ message: `Cannot delete: ${assignedCount} customer(s) have this plan assigned. Deactivate it instead.` });
@@ -106,14 +106,14 @@ export const registerMembershipRoutes = (ownerRouter) => {
     }
   });
 
-  ownerRouter.post("/memberships/assign", requireSalonPermission("memberships", "create"), validate(schemas.assignMembership), async (req, res) => {
+  ownerRouter.post("/memberships/assign", requireCafePermission("memberships", "create"), validate(schemas.assignMembership), async (req, res) => {
     try {
-      const branchId = req.user.salonRole !== "SALON_OWNER" && req.user.branchId ? req.user.branchId : (req.body.branchId || null);
+      const branchId = req.user.cafeRole !== "CAFE_OWNER" && req.user.branchId ? req.user.branchId : (req.body.branchId || null);
       let plan;
       if (req.body.isCustom || req.body.membershipPlanId === "CUSTOM") {
         plan = await prisma.membershipPlan.create({
           data: {
-            salonId: req.salonId,
+            cafeId: req.cafeId,
             name: req.body.name || "Custom Membership",
             price: Number(req.body.price || 0),
             validityDays: Number(req.body.validityDays || 30),
@@ -132,14 +132,14 @@ export const registerMembershipRoutes = (ownerRouter) => {
           });
         }
       } else {
-        plan = await prisma.membershipPlan.findFirst({ where: { id: req.body.membershipPlanId, salonId: req.salonId, isActive: true } });
+        plan = await prisma.membershipPlan.findFirst({ where: { id: req.body.membershipPlanId, cafeId: req.cafeId, isActive: true } });
       }
       if (!plan) return res.status(404).json({ message: "Membership plan not found" });
       const startsAt = req.body.startsAt ? new Date(req.body.startsAt) : new Date();
       const endsAt = new Date(startsAt.getTime() + plan.validityDays * 24 * 60 * 60 * 1000);
       const created = await prisma.customerMembership.create({
         data: {
-          salonId: req.salonId,
+          cafeId: req.cafeId,
           customerId: req.body.customerId,
           membershipPlanId: plan.id,
           soldInvoiceId: req.body.soldInvoiceId || null,
@@ -174,7 +174,7 @@ export const registerMembershipRoutes = (ownerRouter) => {
         }
 
         invoice = await createPosInvoice({
-          salonId: req.salonId,
+          cafeId: req.cafeId,
           actorUser: req.user,
           body: {
             customerId: req.body.customerId,
@@ -202,7 +202,7 @@ export const registerMembershipRoutes = (ownerRouter) => {
 
       // Automatically dispatch VIP Membership Activation WhatsApp template
       attemptCustomerTemplateEmail({
-        salonId: req.salonId,
+        cafeId: req.cafeId,
         toEmail: "",
         templateType: "membership_activation_template",
         context: {
@@ -219,9 +219,9 @@ export const registerMembershipRoutes = (ownerRouter) => {
     }
   });
 
-  ownerRouter.post("/customer-memberships/:id/renew", requireSalonPermission("memberships", "edit"), validate(schemas.membershipRenew), async (req, res) => {
+  ownerRouter.post("/customer-memberships/:id/renew", requireCafePermission("memberships", "edit"), validate(schemas.membershipRenew), async (req, res) => {
     const membership = await prisma.customerMembership.findFirst({
-      where: { id: req.params.id, salonId: req.salonId },
+      where: { id: req.params.id, cafeId: req.cafeId },
       include: { membershipPlan: true }
     });
     if (!membership) return res.status(404).json({ message: "Customer membership not found" });
@@ -238,7 +238,7 @@ export const registerMembershipRoutes = (ownerRouter) => {
 
     // ── Wire membershipRenewal toggle ──────────────────────────────────────────
     try {
-      const setting = await prisma.salonSetting.findFirst({ where: { salonId: req.salonId, branchId: null } });
+      const setting = await prisma.cafeSetting.findFirst({ where: { cafeId: req.cafeId, branchId: null } });
       const toggles = setting?.advancedSettings?.notificationSettings?.toggles || {};
       const emailEnabled = setting?.advancedSettings?.notificationSettings?.emailEnabled !== false;
 
@@ -250,7 +250,7 @@ export const registerMembershipRoutes = (ownerRouter) => {
 
         await prisma.customerNotification.create({
           data: {
-            salonId: req.salonId,
+            cafeId: req.cafeId,
             customerId: membership.customerId,
             title: "🎉 Membership Renewed!",
             message: `Your membership "${membership.membershipPlan.name}" has been renewed! Valid until ${nextEnd.toLocaleDateString()}.`
@@ -260,7 +260,7 @@ export const registerMembershipRoutes = (ownerRouter) => {
         if (emailEnabled && customer?.email) {
           const { attemptCustomerTemplateEmail } = await import("../../../lib/emailNotifications.js");
           await attemptCustomerTemplateEmail({
-            salonId: req.salonId,
+            cafeId: req.cafeId,
             toEmail: customer.email,
             templateType: "membership_renewal_template",
             context: {
@@ -277,9 +277,9 @@ export const registerMembershipRoutes = (ownerRouter) => {
     res.json(result);
   });
 
-  ownerRouter.post("/customer-memberships/:id/top-up", requireSalonPermission("memberships", "edit"), validate(schemas.membershipTopUp), async (req, res) => {
+  ownerRouter.post("/customer-memberships/:id/top-up", requireCafePermission("memberships", "edit"), validate(schemas.membershipTopUp), async (req, res) => {
     const membership = await prisma.customerMembership.findFirst({
-      where: { id: req.params.id, salonId: req.salonId },
+      where: { id: req.params.id, cafeId: req.cafeId },
       include: { membershipPlan: true }
     });
     if (!membership) return res.status(404).json({ message: "Customer membership not found" });
@@ -304,14 +304,14 @@ export const registerMembershipRoutes = (ownerRouter) => {
     res.json(result);
   });
 
-  ownerRouter.post("/customer-memberships/:id/upgrade", requireSalonPermission("memberships", "edit"), validate(schemas.membershipUpgrade), async (req, res) => {
+  ownerRouter.post("/customer-memberships/:id/upgrade", requireCafePermission("memberships", "edit"), validate(schemas.membershipUpgrade), async (req, res) => {
     const membership = await prisma.customerMembership.findFirst({
-      where: { id: req.params.id, salonId: req.salonId },
+      where: { id: req.params.id, cafeId: req.cafeId },
       include: { membershipPlan: true }
     });
     if (!membership) return res.status(404).json({ message: "Customer membership not found" });
     const newPlan = await prisma.membershipPlan.findFirst({
-      where: { id: req.body.membershipPlanId, salonId: req.salonId, isActive: true }
+      where: { id: req.body.membershipPlanId, cafeId: req.cafeId, isActive: true }
     });
     if (!newPlan) return res.status(404).json({ message: "Membership plan not found" });
     const startsAt = new Date();
@@ -333,12 +333,12 @@ export const registerMembershipRoutes = (ownerRouter) => {
     res.json(result);
   });
 
-  ownerRouter.post("/customer-memberships/:id/transfer", requireSalonPermission("memberships", "edit"), validate(schemas.membershipTransfer), async (req, res) => {
+  ownerRouter.post("/customer-memberships/:id/transfer", requireCafePermission("memberships", "edit"), validate(schemas.membershipTransfer), async (req, res) => {
     const membership = await prisma.customerMembership.findFirst({
-      where: { id: req.params.id, salonId: req.salonId }
+      where: { id: req.params.id, cafeId: req.cafeId }
     });
     if (!membership) return res.status(404).json({ message: "Customer membership not found" });
-    const targetCustomer = await prisma.customer.findFirst({ where: { id: req.body.customerId, salonId: req.salonId } });
+    const targetCustomer = await prisma.customer.findFirst({ where: { id: req.body.customerId, cafeId: req.cafeId } });
     if (!targetCustomer) return res.status(404).json({ message: "Target customer not found" });
     const result = await prisma.$transaction(async (tx) => {
       const updated = await tx.customerMembership.update({
@@ -352,27 +352,27 @@ export const registerMembershipRoutes = (ownerRouter) => {
     res.json(result);
   });
 
-  ownerRouter.get("/packages", requireSalonPermission("packages", "view"), async (req, res) => {
+  ownerRouter.get("/packages", requireCafePermission("packages", "view"), async (req, res) => {
     const branchId = normalizeBranchId(req.query.branchId);
-    const where = { salonId: req.salonId, ...(branchId ? { branchId } : {}) };
+    const where = { cafeId: req.cafeId, ...(branchId ? { branchId } : {}) };
     res.json(await prisma.package.findMany({ where, include: { services: { include: { service: true } } }, orderBy: { createdAt: "desc" } }));
   });
 
-  ownerRouter.get("/packages/:id", requireSalonPermission("packages", "view"), async (req, res) => {
+  ownerRouter.get("/packages/:id", requireCafePermission("packages", "view"), async (req, res) => {
     const pack = await prisma.package.findFirst({
-      where: { id: req.params.id, salonId: req.salonId },
+      where: { id: req.params.id, cafeId: req.cafeId },
       include: { services: { include: { service: true } } }
     });
     if (!pack) return res.status(404).json({ message: "Package not found" });
     res.json(pack);
   });
 
-  ownerRouter.post("/packages", requireSalonPermission("packages", "create"), validate(schemas.packagePlan), async (req, res) => {
+  ownerRouter.post("/packages", requireCafePermission("packages", "create"), validate(schemas.packagePlan), async (req, res) => {
     const branchId = normalizeBranchId(req.body.branchId);
     const created = await prisma.$transaction(async (tx) => {
       const pack = await tx.package.create({
         data: {
-          salonId: req.salonId,
+          cafeId: req.cafeId,
           branchId,
           name: req.body.name,
           price: req.body.price,
@@ -390,8 +390,8 @@ export const registerMembershipRoutes = (ownerRouter) => {
     res.status(201).json(created);
   });
 
-  ownerRouter.patch("/packages/:id", requireSalonPermission("packages", "edit"), validate(schemas.packagePlan), async (req, res) => {
-    const pack = await prisma.package.findFirst({ where: { id: req.params.id, salonId: req.salonId } });
+  ownerRouter.patch("/packages/:id", requireCafePermission("packages", "edit"), validate(schemas.packagePlan), async (req, res) => {
+    const pack = await prisma.package.findFirst({ where: { id: req.params.id, cafeId: req.cafeId } });
     if (!pack) return res.status(404).json({ message: "Package not found" });
     const branchId = normalizeBranchId(req.body.branchId !== undefined ? req.body.branchId : pack.branchId);
     const updated = await prisma.$transaction(async (tx) => {
@@ -416,9 +416,9 @@ export const registerMembershipRoutes = (ownerRouter) => {
     res.json(updated);
   });
 
-  ownerRouter.delete("/packages/:id", requireSalonPermission("packages", "delete"), async (req, res) => {
+  ownerRouter.delete("/packages/:id", requireCafePermission("packages", "delete"), async (req, res) => {
     try {
-      const pack = await prisma.package.findFirst({ where: { id: req.params.id, salonId: req.salonId } });
+      const pack = await prisma.package.findFirst({ where: { id: req.params.id, cafeId: req.cafeId } });
       if (!pack) return res.status(404).json({ message: "Package not found" });
       const assignedCount = await prisma.customerPackage.count({ where: { packageId: pack.id } });
       if (assignedCount > 0) return res.status(400).json({ message: `Cannot delete: ${assignedCount} customer(s) have this package assigned. Deactivate it instead.` });
@@ -434,14 +434,14 @@ export const registerMembershipRoutes = (ownerRouter) => {
     }
   });
 
-  ownerRouter.post("/packages/assign", requireSalonPermission("packages", "create"), validate(schemas.assignPackage), async (req, res) => {
+  ownerRouter.post("/packages/assign", requireCafePermission("packages", "create"), validate(schemas.assignPackage), async (req, res) => {
     try {
-      const branchId = req.user.salonRole !== "SALON_OWNER" && req.user.branchId ? req.user.branchId : (req.body.branchId || null);
+      const branchId = req.user.cafeRole !== "CAFE_OWNER" && req.user.branchId ? req.user.branchId : (req.body.branchId || null);
       let pack;
       if (req.body.isCustom || req.body.packageId === "CUSTOM") {
         pack = await prisma.package.create({
           data: {
-            salonId: req.salonId,
+            cafeId: req.cafeId,
             name: req.body.name || "Custom Package",
             price: Number(req.body.price || 0),
             totalSessions: req.body.customServices ? req.body.customServices.length : 1,
@@ -460,14 +460,14 @@ export const registerMembershipRoutes = (ownerRouter) => {
           });
         }
       } else {
-        pack = await prisma.package.findFirst({ where: { id: req.body.packageId, salonId: req.salonId, isActive: true } });
+        pack = await prisma.package.findFirst({ where: { id: req.body.packageId, cafeId: req.cafeId, isActive: true } });
       }
       if (!pack) return res.status(404).json({ message: "Package not found" });
       const startsAt = req.body.startsAt ? new Date(req.body.startsAt) : new Date();
       const endsAt = new Date(startsAt.getTime() + pack.validityDays * 24 * 60 * 60 * 1000);
       const created = await prisma.customerPackage.create({
         data: {
-          salonId: req.salonId,
+          cafeId: req.cafeId,
           customerId: req.body.customerId,
           packageId: pack.id,
           soldInvoiceId: req.body.soldInvoiceId || null,
@@ -503,7 +503,7 @@ export const registerMembershipRoutes = (ownerRouter) => {
         }
 
         invoice = await createPosInvoice({
-          salonId: req.salonId,
+          cafeId: req.cafeId,
           actorUser: req.user,
           body: {
             customerId: req.body.customerId,
@@ -531,7 +531,7 @@ export const registerMembershipRoutes = (ownerRouter) => {
 
       // Automatically dispatch Package Purchase WhatsApp template
       attemptCustomerTemplateEmail({
-        salonId: req.salonId,
+        cafeId: req.cafeId,
         toEmail: "",
         templateType: "package_purchase_template",
         context: {
@@ -548,9 +548,9 @@ export const registerMembershipRoutes = (ownerRouter) => {
     }
   });
 
-  ownerRouter.post("/customer-packages/:id/renew", requireSalonPermission("packages", "edit"), validate(schemas.packageRenew), async (req, res) => {
+  ownerRouter.post("/customer-packages/:id/renew", requireCafePermission("packages", "edit"), validate(schemas.packageRenew), async (req, res) => {
     const customerPackage = await prisma.customerPackage.findFirst({
-      where: { id: req.params.id, salonId: req.salonId },
+      where: { id: req.params.id, cafeId: req.cafeId },
       include: { package: true }
     });
     if (!customerPackage) return res.status(404).json({ message: "Customer package not found" });
@@ -571,12 +571,12 @@ export const registerMembershipRoutes = (ownerRouter) => {
     res.json(result);
   });
 
-  ownerRouter.post("/customer-packages/:id/transfer", requireSalonPermission("packages", "edit"), validate(schemas.packageTransfer), async (req, res) => {
+  ownerRouter.post("/customer-packages/:id/transfer", requireCafePermission("packages", "edit"), validate(schemas.packageTransfer), async (req, res) => {
     const customerPackage = await prisma.customerPackage.findFirst({
-      where: { id: req.params.id, salonId: req.salonId }
+      where: { id: req.params.id, cafeId: req.cafeId }
     });
     if (!customerPackage) return res.status(404).json({ message: "Customer package not found" });
-    const targetCustomer = await prisma.customer.findFirst({ where: { id: req.body.customerId, salonId: req.salonId } });
+    const targetCustomer = await prisma.customer.findFirst({ where: { id: req.body.customerId, cafeId: req.cafeId } });
     if (!targetCustomer) return res.status(404).json({ message: "Target customer not found" });
     const result = await prisma.$transaction(async (tx) => {
       const updated = await tx.customerPackage.update({
@@ -590,9 +590,9 @@ export const registerMembershipRoutes = (ownerRouter) => {
     res.json(result);
   });
 
-  ownerRouter.post("/packages/redeem", requireSalonPermission("packages", "edit"), validate(schemas.packageRedeem), async (req, res) => {
+  ownerRouter.post("/packages/redeem", requireCafePermission("packages", "edit"), validate(schemas.packageRedeem), async (req, res) => {
     const customerPackage = await prisma.customerPackage.findFirst({
-      where: { id: req.body.customerPackageId, salonId: req.salonId },
+      where: { id: req.body.customerPackageId, cafeId: req.cafeId },
       include: { package: true }
     });
     if (!customerPackage) return res.status(404).json({ message: "Customer package not found" });
@@ -627,9 +627,9 @@ export const registerMembershipRoutes = (ownerRouter) => {
     res.json(result);
   });
 
-  ownerRouter.get("/customers/:id/history", requireSalonPermission("customers", "view"), async (req, res) => {
+  ownerRouter.get("/customers/:id/history", requireCafePermission("customers", "view"), async (req, res) => {
     const customer = await prisma.customer.findFirst({
-      where: { id: req.params.id, salonId: req.salonId },
+      where: { id: req.params.id, cafeId: req.cafeId },
       include: {
         appointments: { include: { branch: true, items: { include: { service: true } } }, orderBy: { startAt: "desc" } },
         invoices: { include: { items: true, payments: true, branch: true }, orderBy: { createdAt: "desc" } },

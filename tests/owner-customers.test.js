@@ -8,7 +8,7 @@ const prismaMock = {
   branch: { findFirst: vi.fn() },
   invoiceItem: { findMany: vi.fn() },
   payment: { findMany: vi.fn() },
-  salonSetting: { findFirst: vi.fn() },
+  cafeSetting: { findFirst: vi.fn() },
   customerNotification: { create: vi.fn() },
   customer: {
     count: vi.fn(),
@@ -31,8 +31,8 @@ const buildApp = () => {
     req.user = {
       userId: "owner-user",
       name: "Owner User",
-      systemRole: "SALON_USER",
-      salonId: "salon-1",
+      systemRole: "CAFE_USER",
+      cafeId: "cafe-1",
       permissions: { customers: ["view", "create", "edit"] },
       featureFlags: {}
     };
@@ -49,12 +49,12 @@ describe("owner customers", () => {
     prismaMock.subscription.findFirst.mockResolvedValue(null);
     prismaMock.branch.findFirst.mockResolvedValue({
       id: "branch-1",
-      salonId: "salon-1",
+      cafeId: "cafe-1",
       isActive: true
     });
     prismaMock.invoiceItem.findMany.mockResolvedValue([]);
     prismaMock.payment.findMany.mockResolvedValue([]);
-    prismaMock.salonSetting.findFirst.mockResolvedValue({
+    prismaMock.cafeSetting.findFirst.mockResolvedValue({
       advancedSettings: {
         notificationSettings: {
           emailEnabled: false,
@@ -67,7 +67,7 @@ describe("owner customers", () => {
     prismaMock.customer.findFirst.mockResolvedValue(null);
     prismaMock.customer.findMany.mockResolvedValue([]);
     prismaMock.customer.create.mockImplementation(async ({ data }) => ({ id: "customer-1", ...data }));
-    prismaMock.customer.update.mockImplementation(async ({ data }) => ({ id: "customer-1", salonId: "salon-1", ...data }));
+    prismaMock.customer.update.mockImplementation(async ({ data }) => ({ id: "customer-1", cafeId: "cafe-1", ...data }));
   });
 
   it("ignores branchId when creating a customer while still validating the branch", async () => {
@@ -80,7 +80,7 @@ describe("owner customers", () => {
     });
 
     expect(response.status).toBe(201);
-    expect(prismaMock.branch.findFirst).toHaveBeenCalledWith({ where: { id: "branch-1", salonId: "salon-1", isActive: true } });
+    expect(prismaMock.branch.findFirst).toHaveBeenCalledWith({ where: { id: "branch-1", cafeId: "cafe-1", isActive: true } });
     expect(prismaMock.customer.create).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.not.objectContaining({ branchId: "branch-1" })
     }));

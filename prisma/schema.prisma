@@ -9,12 +9,12 @@ datasource db {
 
 enum SystemRole {
   SUPER_ADMIN
-  SALON_USER
+  CAFE_USER
   CUSTOMER
 }
 
-enum SalonRoleCode {
-  SALON_OWNER
+enum CafeRoleCode {
+  CAFE_OWNER
   MANAGER
   RECEPTIONIST
   STAFF
@@ -254,7 +254,7 @@ model User {
   isDemoAccount            Boolean              @default(false)
   createdAt             DateTime                     @default(now())
   updatedAt                DateTime             @updatedAt
-  memberships              UserSalon[]
+  memberships              UserCafe[]
   passwordSetupTokens      PasswordSetupToken[]
   appointmentLogs          AppointmentLog[]
   stockMovements           StockMovement[]
@@ -263,7 +263,7 @@ model User {
   customerProfile          Customer?
 }
 
-model Salon {
+model Cafe {
   id                    String                       @id @default(cuid())
   name                  String
   slug                  String                       @unique
@@ -284,7 +284,7 @@ model Salon {
   featureFlags          Json?
   createdAt             DateTime                     @default(now())
   updatedAt             DateTime                     @updatedAt
-  users                 UserSalon[]
+  users                 UserCafe[]
   branches              Branch[]
   services              Service[]
   customers             Customer[]
@@ -294,7 +294,7 @@ model Salon {
   demoLeads             DemoLead[]
   subscriptions         Subscription[]
   supportTickets        SupportTicket[]
-  settings              SalonSetting[]
+  settings              CafeSetting[]
   customRoles           CustomRole[]
   appointments          Appointment[]
   appointmentSettings   AppointmentSetting[]
@@ -353,11 +353,11 @@ model Salon {
   payoutRequests        CreditPayoutRequest[]
 }
 
-model UserSalon {
+model UserCafe {
   id                             String                    @id @default(cuid())
   userId                         String
-  salonId                        String
-  salonRole                      SalonRoleCode
+  cafeId                        String
+  cafeRole                      CafeRoleCode
   branchId                       String?
   customRoleId                   String?
   phone                          String?
@@ -381,7 +381,7 @@ model UserSalon {
   accountNumber                  String?
   ifscCode                       String?
   user                           User                      @relation(fields: [userId], references: [id])
-  salon                          Salon                     @relation(fields: [salonId], references: [id])
+  cafe                          Cafe                     @relation(fields: [cafeId], references: [id])
   branch                         Branch?                   @relation(fields: [branchId], references: [id])
   customRole                     CustomRole?               @relation(fields: [customRoleId], references: [id])
   shift                          Shift?                    @relation(fields: [shiftId], references: [id])
@@ -413,7 +413,7 @@ model UserSalon {
   whatsappLogs                   WhatsAppLog[]             @relation("WhatsAppLogActor")
   feedback                       CustomerFeedback[]
 
-  @@unique([userId, salonId])
+  @@unique([userId, cafeId])
 }
 
 model Plan {
@@ -436,7 +436,7 @@ model Plan {
 
 model Subscription {
   id             String                @id @default(cuid())
-  salonId        String
+  cafeId        String
   planId         String
   status         SubscriptionStatus    @default(TRIAL)
   paymentStatus  String?               @default("PENDING")
@@ -446,7 +446,7 @@ model Subscription {
   endsAt         DateTime
   reminderSentAt DateTime?
   convertedAt    DateTime?
-  salon          Salon                 @relation(fields: [salonId], references: [id])
+  cafe          Cafe                 @relation(fields: [cafeId], references: [id])
   plan           Plan                  @relation(fields: [planId], references: [id])
   history        SubscriptionHistory[]
 }
@@ -459,14 +459,14 @@ model DemoLead {
   company             String?
   message             String?
   status              DemoLeadStatus       @default(PENDING)
-  salonId             String?
+  cafeId             String?
   approvedUserId      String?
   reviewedAt          DateTime?
   reviewedByName      String?
   reviewNote          String?
   inviteSentAt        DateTime?
   createdAt           DateTime             @default(now())
-  salon               Salon?               @relation(fields: [salonId], references: [id])
+  cafe               Cafe?               @relation(fields: [cafeId], references: [id])
   passwordSetupTokens PasswordSetupToken[]
 }
 
@@ -485,7 +485,7 @@ model PasswordSetupToken {
 
 model Branch {
   id                   String                @id @default(cuid())
-  salonId              String
+  cafeId              String
   name                 String
   phone                String?
   email                String?
@@ -497,11 +497,11 @@ model Branch {
   geofenceRadiusMeters Int?                  @default(200)
   isActive             Boolean               @default(true)
   createdAt            DateTime              @default(now())
-  salon                Salon                 @relation(fields: [salonId], references: [id])
-  users                UserSalon[]
+  cafe                Cafe                 @relation(fields: [cafeId], references: [id])
+  users                UserCafe[]
   services             Service[]
   invoices             Invoice[]
-  settings             SalonSetting[]
+  settings             CafeSetting[]
   appointments         Appointment[]
   products             Product[]
   vendors              Vendor[]
@@ -530,13 +530,13 @@ model Branch {
 
 model ServiceCategory {
   id                       String                   @id @default(cuid())
-  salonId                  String
+  cafeId                  String
   branchId                 String?
   name                     String
   parentId                 String?
   isActive                 Boolean                  @default(true)
   createdAt                DateTime                 @default(now())
-  salon                    Salon                    @relation(fields: [salonId], references: [id])
+  cafe                    Cafe                    @relation(fields: [cafeId], references: [id])
   branch                   Branch?                  @relation(fields: [branchId], references: [id])
   parent                   ServiceCategory?         @relation("CategoryTree", fields: [parentId], references: [id])
   children                 ServiceCategory[]        @relation("CategoryTree")
@@ -546,7 +546,7 @@ model ServiceCategory {
 
 model Service {
   id                     String                   @id @default(cuid())
-  salonId                String
+  cafeId                String
   branchId               String?
   categoryId             String?
   name                   String
@@ -569,7 +569,7 @@ model Service {
   serviceRemainderDays   Int                      @default(0)
   imageUrl               String?
   createdAt              DateTime                 @default(now())
-  salon                  Salon                    @relation(fields: [salonId], references: [id])
+  cafe                  Cafe                    @relation(fields: [cafeId], references: [id])
   branch                 Branch?                  @relation(fields: [branchId], references: [id])
   category               ServiceCategory?         @relation(fields: [categoryId], references: [id])
   staffAssignments       StaffServiceAssignment[]
@@ -606,7 +606,7 @@ model ServiceTax {
 
 model Customer {
   id                  String                  @id @default(cuid())
-  salonId             String
+  cafeId             String
   branchId            String?
   userId              String?                 @unique
   name                String
@@ -627,13 +627,13 @@ model Customer {
   averageSpend        Decimal                 @default(0) @db.Decimal(12, 2)
   loyaltyPoints       Int                     @default(0)
   createdAt           DateTime                @default(now())
-  salon               Salon                   @relation(fields: [salonId], references: [id])
+  cafe               Cafe                   @relation(fields: [cafeId], references: [id])
   user                User?                   @relation(fields: [userId], references: [id])
   invoices            Invoice[]
   appointments        Appointment[]
   memberships         CustomerMembership[]
   packages            CustomerPackage[]
-  preferredStaff      UserSalon?              @relation("CustomerPreferredStaff", fields: [preferredStaffId], references: [id])
+  preferredStaff      UserCafe?              @relation("CustomerPreferredStaff", fields: [preferredStaffId], references: [id])
   timelineEntries     CustomerTimeline[]
   orders              OnlineOrder[]
   coupons             CustomerCoupon[]
@@ -654,14 +654,14 @@ model Customer {
   wallets             Wallet[]
   walletTransactions  WalletTransaction[]
 
-  @@unique([salonId, phone])
-  @@index([salonId])
-  @@index([salonId, branchId])
+  @@unique([cafeId, phone])
+  @@index([cafeId])
+  @@index([cafeId, branchId])
 }
 
 model Invoice {
   id                    String                       @id @default(cuid())
-  salonId               String
+  cafeId               String
   branchId              String?
   customerId            String
   appointmentId         String?
@@ -686,7 +686,7 @@ model Invoice {
   createdAt             DateTime                     @default(now())
   startedAt             DateTime?
   completedAt           DateTime?
-  salon                 Salon                        @relation(fields: [salonId], references: [id])
+  cafe                 Cafe                        @relation(fields: [cafeId], references: [id])
   branch                Branch?                      @relation(fields: [branchId], references: [id])
   customer              Customer                     @relation(fields: [customerId], references: [id])
   appointment           Appointment?                 @relation(fields: [appointmentId], references: [id])
@@ -703,9 +703,9 @@ model Invoice {
   campaignConversions   CampaignConversion[]
   affiliateTransactions AffiliateCreditTransaction[]
 
-  @@index([salonId, status])
-  @@index([salonId, customerId])
-  @@index([salonId, createdAt])
+  @@index([cafeId, status])
+  @@index([cafeId, customerId])
+  @@index([cafeId, createdAt])
 }
 
 model InvoiceItem {
@@ -715,7 +715,7 @@ model InvoiceItem {
   productId            String?
   membershipPlanId     String?
   packageId            String?
-  staffUserSalonId     String?
+  staffUserCafeId     String?
   serviceName          String
   staffName            String?
   variationName        String?
@@ -735,12 +735,12 @@ model InvoiceItem {
   product              Product?        @relation(fields: [productId], references: [id])
   membershipPlan       MembershipPlan? @relation(fields: [membershipPlanId], references: [id])
   package              Package?        @relation(fields: [packageId], references: [id])
-  staffUserSalon       UserSalon?      @relation(fields: [staffUserSalonId], references: [id])
+  staffUserCafe        UserCafe?      @relation(fields: [staffUserCafeId], references: [id])
 }
 
 model Payment {
   id           String      @id @default(cuid())
-  salonId      String
+  cafeId      String
   invoiceId    String
   amount       Decimal     @db.Decimal(10, 2)
   mode         PaymentMode
@@ -750,26 +750,26 @@ model Payment {
   gatewayName  String?
   gatewayRef   String?
   createdAt    DateTime    @default(now())
-  salon        Salon       @relation(fields: [salonId], references: [id])
+  cafe        Cafe       @relation(fields: [cafeId], references: [id])
   invoice      Invoice     @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
 
-  @@index([salonId, invoiceId])
+  @@index([cafeId, invoiceId])
 }
 
 model StaffServiceAssignment {
   id          String    @id @default(cuid())
-  userSalonId String
+  userCafeId String
   serviceId   String
   createdAt   DateTime  @default(now())
-  userSalon   UserSalon @relation(fields: [userSalonId], references: [id])
+  userCafe   UserCafe @relation(fields: [userCafeId], references: [id])
   service     Service   @relation(fields: [serviceId], references: [id])
 
-  @@unique([userSalonId, serviceId])
+  @@unique([userCafeId, serviceId])
 }
 
 model Appointment {
   id                     String               @id @default(cuid())
-  salonId                String
+  cafeId                String
   branchId               String
   customerId             String
   primaryStaffUserId     String?
@@ -793,19 +793,19 @@ model Appointment {
   updatedAt              DateTime             @updatedAt
   actualStartedAt        DateTime?
   actualCompletedAt      DateTime?
-  salon                  Salon                @relation(fields: [salonId], references: [id])
+  cafe                  Cafe                @relation(fields: [cafeId], references: [id])
   branch                 Branch               @relation(fields: [branchId], references: [id])
   customer               Customer             @relation(fields: [customerId], references: [id])
-  primaryStaff           UserSalon?           @relation("AppointmentPrimaryStaff", fields: [primaryStaffUserId], references: [id])
-  createdByMembership    UserSalon?           @relation("AppointmentCreatedBy", fields: [createdByMembershipId], references: [id])
+  primaryStaff           UserCafe?           @relation("AppointmentPrimaryStaff", fields: [primaryStaffUserId], references: [id])
+  createdByMembership    UserCafe?           @relation("AppointmentCreatedBy", fields: [createdByMembershipId], references: [id])
   invoice                Invoice[]
   items                  AppointmentService[]
   logs                   AppointmentLog[]
   feedback               CustomerFeedback[]
   convertedFromEnquiries Enquiry[]
 
-  @@index([salonId, branchId, startAt])
-  @@index([salonId, customerId, startAt])
+  @@index([cafeId, branchId, startAt])
+  @@index([cafeId, customerId, startAt])
 }
 
 model AppointmentService {
@@ -823,11 +823,11 @@ model AppointmentService {
 model AppointmentServiceStaff {
   id                   String             @id @default(cuid())
   appointmentServiceId String
-  userSalonId          String
+  userCafeId          String
   appointmentService   AppointmentService @relation(fields: [appointmentServiceId], references: [id])
-  userSalon            UserSalon          @relation(fields: [userSalonId], references: [id])
+  userCafe            UserCafe          @relation(fields: [userCafeId], references: [id])
 
-  @@unique([appointmentServiceId, userSalonId])
+  @@unique([appointmentServiceId, userCafeId])
 }
 
 model AppointmentLog {
@@ -845,48 +845,48 @@ model AppointmentLog {
 
 model AppointmentSetting {
   id                     String   @id @default(cuid())
-  salonId                String
+  cafeId                String
   branchId               String?
   autoConfirm            Boolean  @default(true)
   advancePaymentRequired Boolean  @default(false)
   onlineBookingEnabled   Boolean  @default(false)
   createdAt              DateTime @default(now())
   updatedAt              DateTime @updatedAt
-  salon                  Salon    @relation(fields: [salonId], references: [id])
+  cafe                  Cafe    @relation(fields: [cafeId], references: [id])
 
-  @@unique([salonId, branchId])
+  @@unique([cafeId, branchId])
 }
 
 model StaffSchedule {
   id          String    @id @default(cuid())
-  salonId     String
+  cafeId     String
   branchId    String?
-  userSalonId String
+  userCafeId String
   weekday     Int
   startTime   String
   endTime     String
   isOffDay    Boolean   @default(false)
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
-  userSalon   UserSalon @relation(fields: [userSalonId], references: [id])
+  userCafe   UserCafe @relation(fields: [userCafeId], references: [id])
 
-  @@unique([userSalonId, weekday])
+  @@unique([userCafeId, weekday])
 }
 
 model StaffBreak {
   id          String    @id @default(cuid())
-  userSalonId String
+  userCafeId String
   weekday     Int
   startTime   String
   endTime     String
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
-  userSalon   UserSalon @relation(fields: [userSalonId], references: [id])
+  userCafe   UserCafe @relation(fields: [userCafeId], references: [id])
 }
 
 model ProductCategory {
   id              String    @id @default(cuid())
-  salonId         String
+  cafeId         String
   branchId        String?
   name            String
   description     String?
@@ -896,14 +896,14 @@ model ProductCategory {
   isActive        Boolean   @default(true)
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @default(now()) @updatedAt
-  salon           Salon     @relation(fields: [salonId], references: [id])
+  cafe           Cafe     @relation(fields: [cafeId], references: [id])
   branch          Branch?   @relation(fields: [branchId], references: [id])
   products        Product[]
 }
 
 model Product {
   id                  String                    @id @default(cuid())
-  salonId             String
+  cafeId             String
   branchId            String?
   categoryId          String?
   name                String
@@ -945,7 +945,7 @@ model Product {
   discountValue       Decimal?                  @db.Decimal(10, 2)
   createdAt           DateTime                  @default(now())
   updatedAt           DateTime                  @updatedAt
-  salon               Salon                     @relation(fields: [salonId], references: [id])
+  cafe               Cafe                     @relation(fields: [cafeId], references: [id])
   branch              Branch?                   @relation(fields: [branchId], references: [id])
   category            ProductCategory?          @relation(fields: [categoryId], references: [id])
   stockMovements      StockMovement[]
@@ -958,12 +958,12 @@ model Product {
   vendorItems         VendorItem[]
   serviceConsumables  ServiceConsumable[]
 
-  @@unique([salonId, sku])
+  @@unique([cafeId, sku])
 }
 
 model StockMovement {
   id              String            @id @default(cuid())
-  salonId         String
+  cafeId         String
   branchId        String?
   productId       String
   createdByUserId String?
@@ -975,16 +975,16 @@ model StockMovement {
   referenceId     String?
   note            String?
   createdAt       DateTime          @default(now())
-  salon           Salon             @relation(fields: [salonId], references: [id])
+  cafe           Cafe             @relation(fields: [cafeId], references: [id])
   product         Product           @relation(fields: [productId], references: [id])
   createdByUser   User?             @relation(fields: [createdByUserId], references: [id])
 
-  @@index([salonId, productId])
+  @@index([cafeId, productId])
 }
 
 model Vendor {
   id              String          @id @default(cuid())
-  salonId         String
+  cafeId         String
   branchId        String?
   name            String
   firmName        String?
@@ -1000,7 +1000,7 @@ model Vendor {
   notes           String?
   isActive        Boolean         @default(true)
   createdAt       DateTime        @default(now())
-  salon           Salon           @relation(fields: [salonId], references: [id])
+  cafe           Cafe           @relation(fields: [cafeId], references: [id])
   branch          Branch?         @relation(fields: [branchId], references: [id])
   purchaseOrders  PurchaseOrder[]
   expenses        Expense[]
@@ -1023,7 +1023,7 @@ model VendorItem {
 
 model PurchaseOrder {
   id              String              @id @default(cuid())
-  salonId         String
+  cafeId         String
   branchId        String
   vendorId        String
   createdByUserId String?
@@ -1035,7 +1035,7 @@ model PurchaseOrder {
   orderedAt       DateTime            @default(now())
   receivedAt      DateTime?
   totalCost       Decimal             @default(0) @db.Decimal(12, 2)
-  salon           Salon               @relation(fields: [salonId], references: [id])
+  cafe           Cafe               @relation(fields: [cafeId], references: [id])
   branch          Branch              @relation(fields: [branchId], references: [id])
   vendor          Vendor              @relation(fields: [vendorId], references: [id])
   createdByUser   User?               @relation("PurchaseOrderCreatedBy", fields: [createdByUserId], references: [id])
@@ -1056,14 +1056,14 @@ model PurchaseOrderItem {
 
 model StockTransfer {
   id              String              @id @default(cuid())
-  salonId         String
+  cafeId         String
   fromBranchId    String
   toBranchId      String
   createdByUserId String?
   note            String?
   status          String              @default("COMPLETED")
   createdAt       DateTime            @default(now())
-  salon           Salon               @relation(fields: [salonId], references: [id])
+  cafe           Cafe               @relation(fields: [cafeId], references: [id])
   fromBranch      Branch              @relation("TransferSourceBranch", fields: [fromBranchId], references: [id])
   toBranch        Branch              @relation("TransferDestinationBranch", fields: [toBranchId], references: [id])
   createdByUser   User?               @relation("StockTransferCreatedBy", fields: [createdByUserId], references: [id])
@@ -1081,11 +1081,11 @@ model StockTransferItem {
 
 model StockReconciliation {
   id        String                    @id @default(cuid())
-  salonId   String
+  cafeId   String
   branchId  String
   note      String?
   createdAt DateTime                  @default(now())
-  salon     Salon                     @relation(fields: [salonId], references: [id])
+  cafe     Cafe                     @relation(fields: [cafeId], references: [id])
   branch    Branch                    @relation(fields: [branchId], references: [id])
   items     StockReconciliationItem[]
 }
@@ -1103,7 +1103,7 @@ model StockReconciliationItem {
 
 model MembershipPlan {
   id                  String                  @id @default(cuid())
-  salonId             String
+  cafeId             String
   branchId            String?
   name                String
   price               Decimal                 @db.Decimal(10, 2)
@@ -1119,13 +1119,13 @@ model MembershipPlan {
   maxShareCount       Int?
   createdAt           DateTime                @default(now())
   updatedAt           DateTime                @updatedAt
-  salon               Salon                   @relation(fields: [salonId], references: [id])
+  cafe               Cafe                   @relation(fields: [cafeId], references: [id])
   branch              Branch?                 @relation(fields: [branchId], references: [id])
   services            MembershipPlanService[]
   customers           CustomerMembership[]
   invoiceItems        InvoiceItem[]
 
-  @@index([salonId])
+  @@index([cafeId])
   @@index([branchId])
 }
 
@@ -1141,7 +1141,7 @@ model MembershipPlanService {
 
 model CustomerMembership {
   id                   String            @id @default(cuid())
-  salonId              String
+  cafeId              String
   customerId           String
   membershipPlanId     String
   soldInvoiceId        String?
@@ -1152,7 +1152,7 @@ model CustomerMembership {
   remarks              String?           @db.Text
   createdAt            DateTime          @default(now())
   updatedAt            DateTime          @updatedAt
-  salon                Salon             @relation(fields: [salonId], references: [id])
+  cafe                Cafe             @relation(fields: [cafeId], references: [id])
   customer             Customer          @relation(fields: [customerId], references: [id])
   membershipPlan       MembershipPlan    @relation(fields: [membershipPlanId], references: [id])
   soldInvoice          Invoice?          @relation("MembershipSaleInvoice", fields: [soldInvoiceId], references: [id])
@@ -1173,7 +1173,7 @@ model MembershipUsage {
 
 model Package {
   id              String            @id @default(cuid())
-  salonId         String
+  cafeId         String
   branchId        String?
   name            String
   price           Decimal           @db.Decimal(10, 2)
@@ -1183,7 +1183,7 @@ model Package {
   isActive        Boolean           @default(true)
   createdAt       DateTime          @default(now())
   updatedAt       DateTime          @updatedAt
-  salon           Salon             @relation(fields: [salonId], references: [id])
+  cafe           Cafe             @relation(fields: [cafeId], references: [id])
   branch          Branch?           @relation(fields: [branchId], references: [id])
   services        PackageService[]
   customers       CustomerPackage[]
@@ -1203,7 +1203,7 @@ model PackageService {
 
 model CustomerPackage {
   id                String                @id @default(cuid())
-  salonId           String
+  cafeId           String
   customerId        String
   packageId         String
   soldInvoiceId     String?
@@ -1213,7 +1213,7 @@ model CustomerPackage {
   remainingSessions Int
   createdAt         DateTime              @default(now())
   updatedAt         DateTime              @updatedAt
-  salon             Salon                 @relation(fields: [salonId], references: [id])
+  cafe             Cafe                 @relation(fields: [cafeId], references: [id])
   customer          Customer              @relation(fields: [customerId], references: [id])
   package           Package               @relation(fields: [packageId], references: [id])
   soldInvoice       Invoice?              @relation("PackageSaleInvoice", fields: [soldInvoiceId], references: [id])
@@ -1247,7 +1247,7 @@ model CustomerTimeline {
 
 model CatalogSetting {
   id                    String   @id @default(cuid())
-  salonId               String
+  cafeId               String
   branchId              String?
   catalogEnabled        Boolean  @default(true)
   customSlug            String?
@@ -1267,15 +1267,15 @@ model CatalogSetting {
   allowSuspendedCatalog Boolean  @default(false)
   createdAt             DateTime @default(now())
   updatedAt             DateTime @updatedAt
-  salon                 Salon    @relation(fields: [salonId], references: [id])
+  cafe                 Cafe    @relation(fields: [cafeId], references: [id])
   branch                Branch?  @relation(fields: [branchId], references: [id])
 
-  @@unique([salonId, branchId])
+  @@unique([cafeId, branchId])
 }
 
 model CatalogBanner {
   id        String   @id @default(cuid())
-  salonId   String
+  cafeId   String
   title     String
   subtitle  String?
   imageUrl  String?
@@ -1284,12 +1284,12 @@ model CatalogBanner {
   sortOrder Int      @default(0)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
-  salon     Salon    @relation(fields: [salonId], references: [id])
+  cafe     Cafe    @relation(fields: [cafeId], references: [id])
 }
 
 model CatalogOffer {
   id          String    @id @default(cuid())
-  salonId     String
+  cafeId     String
   title       String
   description String?
   imageUrl    String?
@@ -1301,12 +1301,12 @@ model CatalogOffer {
   isActive    Boolean   @default(true)
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
-  salon       Salon     @relation(fields: [salonId], references: [id])
+  cafe       Cafe     @relation(fields: [cafeId], references: [id])
 }
 
 model CatalogAnalyticsEvent {
   id        String                    @id @default(cuid())
-  salonId   String
+  cafeId   String
   branchId  String?
   eventType CatalogAnalyticsEventType
   slug      String
@@ -1315,15 +1315,15 @@ model CatalogAnalyticsEvent {
   offerId   String?
   metadata  Json?
   createdAt DateTime                  @default(now())
-  salon     Salon                     @relation(fields: [salonId], references: [id])
+  cafe     Cafe                     @relation(fields: [cafeId], references: [id])
 }
 
 model EcommerceSetting {
   id                 String   @id @default(cuid())
-  salonId            String
+  cafeId            String
   storeEnabled       Boolean  @default(false)
   allowCod           Boolean  @default(true)
-  allowPayAtSalon    Boolean  @default(true)
+  allowPayAtCafe     Boolean  @default(true)
   allowOnlinePayment Boolean  @default(false)
   pickupEnabled      Boolean  @default(true)
   deliveryEnabled    Boolean  @default(false)
@@ -1332,14 +1332,14 @@ model EcommerceSetting {
   termsText          String?
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
-  salon              Salon    @relation(fields: [salonId], references: [id])
+  cafe              Cafe    @relation(fields: [cafeId], references: [id])
 
-  @@unique([salonId])
+  @@unique([cafeId])
 }
 
 model OnlineOrder {
   id                  String                 @id @default(cuid())
-  salonId             String
+  cafeId             String
   customerId          String?
   branchId            String?
   orderNumber         String                 @unique
@@ -1364,7 +1364,7 @@ model OnlineOrder {
   cancelledAt         DateTime?
   createdAt           DateTime               @default(now())
   updatedAt           DateTime               @updatedAt
-  salon               Salon                  @relation(fields: [salonId], references: [id])
+  cafe               Cafe                  @relation(fields: [cafeId], references: [id])
   customer            Customer?              @relation(fields: [customerId], references: [id])
   branch              Branch?                @relation(fields: [branchId], references: [id])
   invoice             Invoice?               @relation(fields: [invoiceId], references: [id])
@@ -1401,7 +1401,7 @@ model OnlineOrderStatusLog {
 
 model Campaign {
   id             String               @id @default(cuid())
-  salonId        String
+  cafeId        String
   name           String
   type           CampaignType
   status         CampaignStatus       @default(DRAFT)
@@ -1416,7 +1416,7 @@ model Campaign {
   sentAt         DateTime?
   createdAt      DateTime             @default(now())
   updatedAt      DateTime             @updatedAt
-  salon          Salon                @relation(fields: [salonId], references: [id])
+  cafe          Cafe                @relation(fields: [cafeId], references: [id])
   logs           CampaignLog[]
   conversions    CampaignConversion[]
   template       CampaignTemplate?    @relation(fields: [templateId], references: [id])
@@ -1436,21 +1436,21 @@ model CampaignLog {
 
 model MessageTemplate {
   id        String   @id @default(cuid())
-  salonId   String
+  cafeId   String
   type      String
   title     String
   content   String
   variables Json?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
-  salon     Salon    @relation(fields: [salonId], references: [id])
+  cafe     Cafe    @relation(fields: [cafeId], references: [id])
 
-  @@unique([salonId, type])
+  @@unique([cafeId, type])
 }
 
 model CustomerCoupon {
   id            String    @id @default(cuid())
-  salonId       String
+  cafeId       String
   customerId    String
   code          String
   title         String
@@ -1460,7 +1460,7 @@ model CustomerCoupon {
   expiresAt     DateTime?
   isActive      Boolean   @default(true)
   createdAt     DateTime  @default(now())
-  salon         Salon     @relation(fields: [salonId], references: [id])
+  cafe         Cafe     @relation(fields: [cafeId], references: [id])
   customer      Customer  @relation(fields: [customerId], references: [id])
   couponId      String?
   coupon        Coupon?   @relation(fields: [couponId], references: [id])
@@ -1468,22 +1468,22 @@ model CustomerCoupon {
 
 model Wallet {
   id              String              @id @default(cuid())
-  salonId         String
+  cafeId         String
   customerId      String
   balance         Decimal             @default(0) @db.Decimal(12, 2)
   totalDeposited  Decimal             @default(0) @db.Decimal(12, 2)
   totalUsed       Decimal             @default(0) @db.Decimal(12, 2)
   createdAt       DateTime            @default(now())
   updatedAt       DateTime            @updatedAt
-  salon           Salon               @relation(fields: [salonId], references: [id])
+  cafe           Cafe               @relation(fields: [cafeId], references: [id])
   customer        Customer            @relation(fields: [customerId], references: [id])
   transactions    WalletTransaction[]
-  @@unique([salonId, customerId])
+  @@unique([cafeId, customerId])
 }
 
 model WalletTransaction {
   id           String   @id @default(cuid())
-  salonId      String
+  cafeId      String
   walletId     String
   customerId   String
   type         String
@@ -1493,33 +1493,33 @@ model WalletTransaction {
   note         String?
   createdByUserId String?
   createdAt    DateTime @default(now())
-  salon        Salon    @relation(fields: [salonId], references: [id])
+  cafe        Cafe    @relation(fields: [cafeId], references: [id])
   wallet       Wallet   @relation(fields: [walletId], references: [id], onDelete: Cascade)
   customer     Customer @relation(fields: [customerId], references: [id])
 }
 
 model CustomerNotification {
   id         String   @id @default(cuid())
-  salonId    String
+  cafeId    String
   customerId String
   title      String
   message    String
   linkUrl    String?
   isRead     Boolean  @default(false)
   createdAt  DateTime @default(now())
-  salon      Salon    @relation(fields: [salonId], references: [id])
+  cafe      Cafe    @relation(fields: [cafeId], references: [id])
   customer   Customer @relation(fields: [customerId], references: [id])
 }
 
 model CustomerFeedback {
   id                      String         @id @default(cuid())
-  salonId                 String
+  cafeId                 String
   customerId              String
   appointmentId           String?
   invoiceId               String?
   branchId                String?
   serviceId               String?
-  staffUserSalonId        String?
+  staffUserCafeId        String?
   rating                  Int
   message                 String?
   status                  FeedbackStatus @default(NEW)
@@ -1527,18 +1527,18 @@ model CustomerFeedback {
   internalNotes           String?
   requestSource           String?
   createdAt               DateTime       @default(now())
-  salon                   Salon          @relation(fields: [salonId], references: [id])
+  cafe                   Cafe          @relation(fields: [cafeId], references: [id])
   customer                Customer       @relation(fields: [customerId], references: [id])
   appointment             Appointment?   @relation(fields: [appointmentId], references: [id])
   invoice                 Invoice?       @relation(fields: [invoiceId], references: [id])
   branch                  Branch?        @relation(fields: [branchId], references: [id])
   service                 Service?       @relation(fields: [serviceId], references: [id])
-  staffUserSalon          UserSalon?     @relation(fields: [staffUserSalonId], references: [id])
+  staffUserCafe           UserCafe?     @relation(fields: [staffUserCafeId], references: [id])
 }
 
 model SupportTicket {
   id                String                 @id @default(cuid())
-  salonId           String?
+  cafeId           String?
   title             String
   category          String?
   priority          String                 @default("MEDIUM")
@@ -1548,7 +1548,7 @@ model SupportTicket {
   assignedAgentName String?
   createdAt         DateTime               @default(now())
   updatedAt         DateTime               @updatedAt
-  salon             Salon?                 @relation(fields: [salonId], references: [id])
+  cafe             Cafe?                 @relation(fields: [cafeId], references: [id])
   messages          SupportTicketMessage[]
   events            SupportTicketEvent[]
 }
@@ -1564,9 +1564,9 @@ model SupportTicketMessage {
   ticket        SupportTicket @relation(fields: [ticketId], references: [id])
 }
 
-model SalonSetting {
+model CafeSetting {
   id                     String   @id @default(cuid())
-  salonId                String
+  cafeId                String
   branchId               String?
   invoicePrefix          String?  @default("INV")
   invoiceFooter          String?
@@ -1581,10 +1581,10 @@ model SalonSetting {
   allowNegativeStock     Boolean  @default(false)
   createdAt              DateTime @default(now())
   updatedAt              DateTime @updatedAt
-  salon                  Salon    @relation(fields: [salonId], references: [id])
+  cafe                  Cafe    @relation(fields: [cafeId], references: [id])
   branch                 Branch?  @relation(fields: [branchId], references: [id])
 
-  @@unique([salonId, branchId])
+  @@unique([cafeId, branchId])
 }
 
 model GlobalSetting {
@@ -1621,17 +1621,17 @@ model GlobalSetting {
 
 model CustomRole {
   id             String      @id @default(cuid())
-  salonId        String
+  cafeId        String
   name           String
   description    String?
   permissions    Json?
   isSystemPreset Boolean     @default(false)
   createdAt      DateTime    @default(now())
   updatedAt      DateTime    @updatedAt
-  salon          Salon       @relation(fields: [salonId], references: [id])
-  users          UserSalon[]
+  cafe          Cafe       @relation(fields: [cafeId], references: [id])
+  users          UserCafe[]
 
-  @@unique([salonId, name])
+  @@unique([cafeId, name])
 }
 
 model SubscriptionHistory {
@@ -1662,7 +1662,7 @@ model SupportTicketEvent {
 
 model LoyaltyRule {
   id                String   @id @default(cuid())
-  salonId           String
+  cafeId           String
   branchId          String?
   name              String
   pointsPerCurrency Decimal  @default(1) @db.Decimal(10, 2)
@@ -1678,13 +1678,13 @@ model LoyaltyRule {
   notes             String?
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
-  salon             Salon    @relation(fields: [salonId], references: [id])
+  cafe             Cafe    @relation(fields: [cafeId], references: [id])
   branch            Branch?  @relation(fields: [branchId], references: [id])
 }
 
 model LoyaltyTransaction {
   id                    String                 @id @default(cuid())
-  salonId               String
+  cafeId               String
   branchId              String?
   customerId            String
   invoiceId             String?
@@ -1697,18 +1697,18 @@ model LoyaltyTransaction {
   note                  String?
   metadata              Json?
   createdAt             DateTime               @default(now())
-  salon                 Salon                  @relation(fields: [salonId], references: [id])
+  cafe                 Cafe                  @relation(fields: [cafeId], references: [id])
   customer              Customer               @relation(fields: [customerId], references: [id])
   invoice               Invoice?               @relation(fields: [invoiceId], references: [id])
   order                 OnlineOrder?           @relation(fields: [orderId], references: [id])
-  createdByMembership   UserSalon?             @relation(fields: [createdByMembershipId], references: [id])
+  createdByMembership   UserCafe?             @relation(fields: [createdByMembershipId], references: [id])
 
-  @@index([salonId, customerId])
+  @@index([cafeId, customerId])
 }
 
 model Coupon {
   id                 String                   @id @default(cuid())
-  salonId            String
+  cafeId            String
   branchId           String?
   serviceId          String?
   productId          String?
@@ -1734,7 +1734,7 @@ model Coupon {
   partnerCustomerId  String?
   createdAt          DateTime                 @default(now())
   updatedAt          DateTime                 @updatedAt
-  salon              Salon                    @relation(fields: [salonId], references: [id])
+  cafe              Cafe                    @relation(fields: [cafeId], references: [id])
   branch             Branch?                  @relation(fields: [branchId], references: [id])
   service            Service?                 @relation(fields: [serviceId], references: [id])
   product            Product?                 @relation(fields: [productId], references: [id])
@@ -1745,12 +1745,12 @@ model Coupon {
   eligibleCategories ReferralCouponCategory[]
   eligibleServices   ReferralCouponService[]
 
-  @@unique([salonId, code])
+  @@unique([cafeId, code])
 }
 
 model CouponRedemption {
   id                   String       @id @default(cuid())
-  salonId              String
+  cafeId              String
   couponId             String
   customerId           String?
   invoiceId            String?
@@ -1758,18 +1758,18 @@ model CouponRedemption {
   amountSaved          Decimal      @db.Decimal(10, 2)
   partnerCreditsEarned Decimal?     @db.Decimal(10, 2)
   createdAt            DateTime     @default(now())
-  salon                Salon        @relation(fields: [salonId], references: [id])
+  cafe                Cafe        @relation(fields: [cafeId], references: [id])
   coupon               Coupon       @relation(fields: [couponId], references: [id], onDelete: Cascade)
   customer             Customer?    @relation(fields: [customerId], references: [id])
   invoice              Invoice?     @relation(fields: [invoiceId], references: [id])
   order                OnlineOrder? @relation(fields: [orderId], references: [id])
 
-  @@index([salonId, couponId])
+  @@index([cafeId, couponId])
 }
 
 model GiftCard {
   id                    String               @id @default(cuid())
-  salonId               String
+  cafeId               String
   branchId              String?
   issuedToCustomerId    String?
   soldInvoiceId         String?
@@ -1784,29 +1784,29 @@ model GiftCard {
   note                  String?
   createdAt             DateTime             @default(now())
   updatedAt             DateTime             @updatedAt
-  salon                 Salon                @relation(fields: [salonId], references: [id])
+  cafe                 Cafe                @relation(fields: [cafeId], references: [id])
   branch                Branch?              @relation(fields: [branchId], references: [id])
   issuedToCustomer      Customer?            @relation("GiftCardIssuedTo", fields: [issuedToCustomerId], references: [id])
   soldInvoice           Invoice?             @relation(fields: [soldInvoiceId], references: [id])
-  createdByMembership   UserSalon?           @relation("GiftCardCreatedBy", fields: [createdByMembershipId], references: [id])
+  createdByMembership   UserCafe?           @relation("GiftCardCreatedBy", fields: [createdByMembershipId], references: [id])
   campaign              Campaign?            @relation("CampaignLinkedGiftCard", fields: [linkedCampaignId], references: [id])
   redemptions           GiftCardRedemption[]
 
-  @@unique([salonId, code])
-  @@index([salonId])
+  @@unique([cafeId, code])
+  @@index([cafeId])
   @@index([branchId])
 }
 
 model GiftCardRedemption {
   id         String       @id @default(cuid())
-  salonId    String
+  cafeId    String
   giftCardId String
   customerId String?
   invoiceId  String?
   orderId    String?
   amountUsed Decimal      @db.Decimal(10, 2)
   createdAt  DateTime     @default(now())
-  salon      Salon        @relation(fields: [salonId], references: [id])
+  cafe      Cafe        @relation(fields: [cafeId], references: [id])
   giftCard   GiftCard     @relation(fields: [giftCardId], references: [id], onDelete: Cascade)
   customer   Customer?    @relation(fields: [customerId], references: [id])
   invoice    Invoice?     @relation(fields: [invoiceId], references: [id])
@@ -1815,7 +1815,7 @@ model GiftCardRedemption {
 
 model Enquiry {
   id                     String            @id @default(cuid())
-  salonId                String
+  cafeId                String
   interestedServiceId    String?
   interestedBranchId     String?
   assignedToMembershipId String?
@@ -1834,11 +1834,11 @@ model Enquiry {
   archivedAt             DateTime?
   createdAt              DateTime          @default(now())
   updatedAt              DateTime          @updatedAt
-  salon                  Salon             @relation(fields: [salonId], references: [id])
+  cafe                  Cafe             @relation(fields: [cafeId], references: [id])
   interestedService      Service?          @relation(fields: [interestedServiceId], references: [id])
   interestedBranch       Branch?           @relation(fields: [interestedBranchId], references: [id])
-  assignedToMembership   UserSalon?        @relation("EnquiryAssignedTo", fields: [assignedToMembershipId], references: [id])
-  createdByMembership    UserSalon?        @relation("EnquiryCreatedBy", fields: [createdByMembershipId], references: [id])
+  assignedToMembership   UserCafe?        @relation("EnquiryAssignedTo", fields: [assignedToMembershipId], references: [id])
+  createdByMembership    UserCafe?        @relation("EnquiryCreatedBy", fields: [createdByMembershipId], references: [id])
   convertedCustomer      Customer?         @relation("EnquiryConvertedCustomer", fields: [convertedCustomerId], references: [id])
   convertedAppointment   Appointment?      @relation(fields: [convertedAppointmentId], references: [id])
   followUps              EnquiryFollowUp[]
@@ -1854,26 +1854,26 @@ model EnquiryFollowUp {
   completedAt       DateTime?
   createdAt         DateTime   @default(now())
   enquiry           Enquiry    @relation(fields: [enquiryId], references: [id])
-  actorMembership   UserSalon? @relation(fields: [actorMembershipId], references: [id])
+  actorMembership   UserCafe? @relation(fields: [actorMembershipId], references: [id])
 }
 
 model ExpenseCategory {
   id          String    @id @default(cuid())
-  salonId     String
+  cafeId     String
   name        String
   description String?
   isSystem    Boolean   @default(false)
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
-  salon       Salon     @relation(fields: [salonId], references: [id])
+  cafe       Cafe     @relation(fields: [cafeId], references: [id])
   expenses    Expense[]
 
-  @@unique([salonId, name])
+  @@unique([cafeId, name])
 }
 
 model Expense {
   id                     String           @id @default(cuid())
-  salonId                String
+  cafeId                String
   branchId               String?
   categoryId             String?
   vendorId               String?
@@ -1891,21 +1891,21 @@ model Expense {
   paidAt                 DateTime?
   createdAt              DateTime         @default(now())
   updatedAt              DateTime         @updatedAt
-  salon                  Salon            @relation(fields: [salonId], references: [id])
+  cafe                  Cafe            @relation(fields: [cafeId], references: [id])
   branch                 Branch?          @relation(fields: [branchId], references: [id])
   category               ExpenseCategory? @relation(fields: [categoryId], references: [id])
   vendor                 Vendor?          @relation(fields: [vendorId], references: [id])
-  createdByMembership    UserSalon?       @relation("ExpenseCreatedBy", fields: [createdByMembershipId], references: [id])
-  approvedByMembership   UserSalon?       @relation("ExpenseApprovedBy", fields: [approvedByMembershipId], references: [id])
+  createdByMembership    UserCafe?       @relation("ExpenseCreatedBy", fields: [createdByMembershipId], references: [id])
+  approvedByMembership   UserCafe?       @relation("ExpenseApprovedBy", fields: [approvedByMembershipId], references: [id])
 
-  @@index([salonId, status])
+  @@index([cafeId, status])
 }
 
 model AttendanceRecord {
   id                         String                       @id @default(cuid())
-  salonId                    String
+  cafeId                    String
   branchId                   String?
-  userSalonId                String
+  userCafeId                String
   createdByMembershipId      String?
   manualEditedByMembershipId String?
   attendanceDate             DateTime
@@ -1930,20 +1930,20 @@ model AttendanceRecord {
   manualEditedAt             DateTime?
   createdAt                  DateTime                     @default(now())
   updatedAt                  DateTime                     @updatedAt
-  salon                      Salon                        @relation(fields: [salonId], references: [id])
+  cafe                      Cafe                        @relation(fields: [cafeId], references: [id])
   branch                     Branch?                      @relation(fields: [branchId], references: [id])
-  userSalon                  UserSalon                    @relation("AttendanceStaff", fields: [userSalonId], references: [id])
-  createdByMembership        UserSalon?                   @relation("AttendanceRecordedBy", fields: [createdByMembershipId], references: [id])
-  manualEditedByMembership   UserSalon?                   @relation("AttendanceManualEditedBy", fields: [manualEditedByMembershipId], references: [id])
+  userCafe                  UserCafe                    @relation("AttendanceStaff", fields: [userCafeId], references: [id])
+  createdByMembership        UserCafe?                   @relation("AttendanceRecordedBy", fields: [createdByMembershipId], references: [id])
+  manualEditedByMembership   UserCafe?                   @relation("AttendanceManualEditedBy", fields: [manualEditedByMembershipId], references: [id])
 
-  @@unique([salonId, userSalonId, attendanceDate])
-  @@index([salonId, attendanceDate])
+  @@unique([cafeId, userCafeId, attendanceDate])
+  @@index([cafeId, attendanceDate])
 }
 
 model LeaveRequest {
   id                     String      @id @default(cuid())
-  salonId                String
-  userSalonId            String
+  cafeId                String
+  userCafeId            String
   approvedByMembershipId String?
   startDate              DateTime
   endDate                DateTime
@@ -1952,15 +1952,15 @@ model LeaveRequest {
   status                 LeaveStatus @default(PENDING)
   createdAt              DateTime    @default(now())
   updatedAt              DateTime    @updatedAt
-  salon                  Salon       @relation(fields: [salonId], references: [id])
-  userSalon              UserSalon   @relation("LeaveRequestedBy", fields: [userSalonId], references: [id])
-  approvedByMembership   UserSalon?  @relation("LeaveApprovedBy", fields: [approvedByMembershipId], references: [id])
+  cafe                  Cafe       @relation(fields: [cafeId], references: [id])
+  userCafe              UserCafe   @relation("LeaveRequestedBy", fields: [userCafeId], references: [id])
+  approvedByMembership   UserCafe?  @relation("LeaveApprovedBy", fields: [approvedByMembershipId], references: [id])
 }
 
 model Notification {
   id          String     @id @default(cuid())
-  salonId     String
-  userSalonId String?
+  cafeId     String
+  userCafeId String?
   title       String
   message     String
   type        String?
@@ -1968,15 +1968,15 @@ model Notification {
   isRead      Boolean    @default(false)
   metadata    Json?
   createdAt   DateTime   @default(now())
-  salon       Salon      @relation(fields: [salonId], references: [id])
-  userSalon   UserSalon? @relation(fields: [userSalonId], references: [id])
+  cafe       Cafe      @relation(fields: [cafeId], references: [id])
+  userCafe   UserCafe? @relation(fields: [userCafeId], references: [id])
 
-  @@index([salonId, userSalonId])
+  @@index([cafeId, userCafeId])
 }
 
 model AuditLog {
   id                String     @id @default(cuid())
-  salonId           String?
+  cafeId           String?
   actorUserId       String?
   actorMembershipId String?
   module            String
@@ -1987,15 +1987,15 @@ model AuditLog {
   summary           String?
   metadata          Json?
   createdAt         DateTime   @default(now())
-  salon             Salon?     @relation(fields: [salonId], references: [id])
-  actorMembership   UserSalon? @relation(fields: [actorMembershipId], references: [id])
+  cafe             Cafe?     @relation(fields: [cafeId], references: [id])
+  actorMembership   UserCafe? @relation(fields: [actorMembershipId], references: [id])
 
-  @@index([salonId, createdAt])
+  @@index([cafeId, createdAt])
 }
 
 model CampaignTemplate {
   id                    String               @id @default(cuid())
-  salonId               String
+  cafeId               String
   createdByMembershipId String?
   name                  String
   title                 String
@@ -2010,14 +2010,14 @@ model CampaignTemplate {
   isActive              Boolean              @default(true)
   createdAt             DateTime             @default(now())
   updatedAt             DateTime             @updatedAt
-  salon                 Salon                @relation(fields: [salonId], references: [id])
-  createdByMembership   UserSalon?           @relation("CampaignTemplateCreatedBy", fields: [createdByMembershipId], references: [id])
+  cafe                 Cafe                @relation(fields: [cafeId], references: [id])
+  createdByMembership   UserCafe?           @relation("CampaignTemplateCreatedBy", fields: [createdByMembershipId], references: [id])
   campaigns             Campaign[]
 }
 
 model CampaignConversion {
   id                String       @id @default(cuid())
-  salonId           String
+  cafeId           String
   campaignId        String
   customerId        String?
   invoiceId         String?
@@ -2025,17 +2025,17 @@ model CampaignConversion {
   actorMembershipId String?
   revenueAmount     Decimal      @default(0) @db.Decimal(12, 2)
   createdAt         DateTime     @default(now())
-  salon             Salon        @relation(fields: [salonId], references: [id])
+  cafe             Cafe        @relation(fields: [cafeId], references: [id])
   campaign          Campaign     @relation(fields: [campaignId], references: [id])
   customer          Customer?    @relation(fields: [customerId], references: [id])
   invoice           Invoice?     @relation(fields: [invoiceId], references: [id])
   order             OnlineOrder? @relation(fields: [orderId], references: [id])
-  actorMembership   UserSalon?   @relation("CampaignConversionActor", fields: [actorMembershipId], references: [id])
+  actorMembership   UserCafe?   @relation("CampaignConversionActor", fields: [actorMembershipId], references: [id])
 }
 
 model WhatsAppSetting {
   id                    String   @id @default(cuid())
-  salonId               String
+  cafeId               String
   branchId              String?
   providerName          String?
   senderName            String?
@@ -2051,15 +2051,15 @@ model WhatsAppSetting {
   readStatusEnabled     Boolean  @default(false)
   createdAt             DateTime @default(now())
   updatedAt             DateTime @updatedAt
-  salon                 Salon    @relation(fields: [salonId], references: [id])
+  cafe                 Cafe    @relation(fields: [cafeId], references: [id])
   branch                Branch?  @relation(fields: [branchId], references: [id])
 
-  @@unique([salonId, branchId])
+  @@unique([cafeId, branchId])
 }
 
 model WhatsAppAutomation {
   id                    String     @id @default(cuid())
-  salonId               String
+  cafeId               String
   updatedByMembershipId String?
   eventKey              String
   templateType          String
@@ -2070,13 +2070,13 @@ model WhatsAppAutomation {
   notes                 String?
   createdAt             DateTime   @default(now())
   updatedAt             DateTime   @updatedAt
-  salon                 Salon      @relation(fields: [salonId], references: [id])
-  updatedByMembership   UserSalon? @relation("WhatsAppAutomationUpdatedBy", fields: [updatedByMembershipId], references: [id])
+  cafe                 Cafe      @relation(fields: [cafeId], references: [id])
+  updatedByMembership   UserCafe? @relation("WhatsAppAutomationUpdatedBy", fields: [updatedByMembershipId], references: [id])
 }
 
 model WhatsAppLog {
   id                String            @id @default(cuid())
-  salonId           String
+  cafeId           String
   customerId        String?
   actorMembershipId String?
   campaignId        String?
@@ -2087,9 +2087,9 @@ model WhatsAppLog {
   linkUrl           String?
   metadata          Json?
   createdAt         DateTime          @default(now())
-  salon             Salon             @relation(fields: [salonId], references: [id])
+  cafe             Cafe             @relation(fields: [cafeId], references: [id])
   customer          Customer?         @relation(fields: [customerId], references: [id])
-  actorMembership   UserSalon?        @relation("WhatsAppLogActor", fields: [actorMembershipId], references: [id])
+  actorMembership   UserCafe?        @relation("WhatsAppLogActor", fields: [actorMembershipId], references: [id])
   campaign          Campaign?         @relation(fields: [campaignId], references: [id])
 }
 
@@ -2098,7 +2098,7 @@ model WhatsAppLog {
 // Shift Management - replaces shiftManagement JSON
 model Shift {
   id             String       @id @default(cuid())
-  salonId        String
+  cafeId        String
   branchId       String?
   name           String
   active         Boolean      @default(true)
@@ -2109,13 +2109,13 @@ model Shift {
   sortOrder      Int          @default(0)
   createdAt      DateTime     @default(now())
   updatedAt      DateTime     @updatedAt
-  salon          Salon        @relation(fields: [salonId], references: [id])
+  cafe          Cafe        @relation(fields: [cafeId], references: [id])
   branch         Branch?      @relation(fields: [branchId], references: [id])
   days           ShiftDay[]
   breaks         ShiftBreak[]
-  members        UserSalon[]
+  members        UserCafe[]
 
-  @@index([salonId])
+  @@index([cafeId])
   @@index([branchId])
 }
 
@@ -2144,7 +2144,7 @@ model ShiftBreak {
 // Tax Rate - replaces taxMapping.rates JSON
 model TaxRate {
   id            String   @id @default(cuid())
-  salonId       String
+  cafeId       String
   branchId      String?
   label         String
   code          String
@@ -2154,34 +2154,34 @@ model TaxRate {
   sortOrder     Int      @default(0)
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
-  salon         Salon    @relation(fields: [salonId], references: [id])
+  cafe         Cafe    @relation(fields: [cafeId], references: [id])
   branch        Branch?  @relation(fields: [branchId], references: [id])
 
-  @@unique([salonId, code])
-  @@index([salonId])
+  @@unique([cafeId, code])
+  @@index([cafeId])
   @@index([branchId])
 }
 
 // Feedback Type - replaces feedbackSetting.types JSON
 model FeedbackType {
   id        String   @id @default(cuid())
-  salonId   String
+  cafeId   String
   slug      String
   name      String
   active    Boolean  @default(true)
   sortOrder Int      @default(0)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
-  salon     Salon    @relation(fields: [salonId], references: [id])
+  cafe     Cafe    @relation(fields: [cafeId], references: [id])
 
-  @@unique([salonId, slug])
-  @@index([salonId])
+  @@unique([cafeId, slug])
+  @@index([cafeId])
 }
 
 // Designation - replaces designations JSON
 model Designation {
   id          String   @id @default(cuid())
-  salonId     String
+  cafeId     String
   branchId    String?
   name        String
   description String?
@@ -2189,18 +2189,18 @@ model Designation {
   sortOrder   Int      @default(0)
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
-  salon       Salon    @relation(fields: [salonId], references: [id])
+  cafe       Cafe    @relation(fields: [cafeId], references: [id])
   branch      Branch?  @relation(fields: [branchId], references: [id])
 
-  @@unique([salonId, name])
-  @@index([salonId])
+  @@unique([cafeId, name])
+  @@index([cafeId])
   @@index([branchId])
 }
 
 // Referral Rule - replaces referralSettings JSON
 model ReferralRule {
   id                       String   @id @default(cuid())
-  salonId                  String   @unique
+  cafeId                  String   @unique
   enabled                  Boolean  @default(false)
   maxReferLimit            Int      @default(1000)
   referrerMaxBenefitAmount Decimal  @default(0) @db.Decimal(10, 2)
@@ -2212,13 +2212,13 @@ model ReferralRule {
   notes                    String?
   createdAt                DateTime @default(now())
   updatedAt                DateTime @updatedAt
-  salon                    Salon    @relation(fields: [salonId], references: [id])
+  cafe                    Cafe    @relation(fields: [cafeId], references: [id])
 }
 
 // Referral Code - tracks issued referral codes per customer
 model ReferralCode {
   id             String    @id @default(cuid())
-  salonId        String
+  cafeId        String
   customerId     String
   code           String
   refereeId      String? // customer who used the code
@@ -2228,12 +2228,12 @@ model ReferralCode {
   refereeReward  Decimal   @default(0) @db.Decimal(10, 2)
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
-  salon          Salon     @relation(fields: [salonId], references: [id])
+  cafe          Cafe     @relation(fields: [cafeId], references: [id])
   customer       Customer  @relation(fields: [customerId], references: [id])
   referee        Customer? @relation("ReferralReferee", fields: [refereeId], references: [id])
 
-  @@unique([salonId, code])
-  @@index([salonId, customerId])
+  @@unique([cafeId, code])
+  @@index([cafeId, customerId])
 }
 
 // Referral Coupon — eligible categories join table
@@ -2263,44 +2263,44 @@ model ReferralCouponService {
 // Affiliate Credit Wallet — partner wallet balance
 model AffiliateCreditWallet {
   id             String                       @id @default(cuid())
-  salonId        String
+  cafeId        String
   partnerId      String // customerId of the partner
   balance        Decimal                      @default(0) @db.Decimal(12, 2)
   totalEarned    Decimal                      @default(0) @db.Decimal(12, 2)
   totalRedeemed  Decimal                      @default(0) @db.Decimal(12, 2)
   createdAt      DateTime                     @default(now())
   updatedAt      DateTime                     @updatedAt
-  salon          Salon                        @relation(fields: [salonId], references: [id])
+  cafe          Cafe                        @relation(fields: [cafeId], references: [id])
   partner        Customer                     @relation("AffiliateWalletPartner", fields: [partnerId], references: [id])
   transactions   AffiliateCreditTransaction[]
   payoutRequests CreditPayoutRequest[]
 
-  @@unique([salonId, partnerId])
-  @@index([salonId, partnerId])
+  @@unique([cafeId, partnerId])
+  @@index([cafeId, partnerId])
 }
 
 // Affiliate Credit Transaction — ledger for wallet activity
 model AffiliateCreditTransaction {
   id        String                 @id @default(cuid())
-  salonId   String
+  cafeId   String
   walletId  String
   type      AffiliateCreditTxnType
   amount    Decimal                @db.Decimal(12, 2)
   invoiceId String?
   note      String?
   createdAt DateTime               @default(now())
-  salon     Salon                  @relation(fields: [salonId], references: [id])
+  cafe     Cafe                  @relation(fields: [cafeId], references: [id])
   wallet    AffiliateCreditWallet  @relation(fields: [walletId], references: [id], onDelete: Cascade)
   invoice   Invoice?               @relation(fields: [invoiceId], references: [id])
 
-  @@index([salonId, walletId])
+  @@index([cafeId, walletId])
   @@index([walletId])
 }
 
 // Credit Payout Request — cash withdrawal requests
 model CreditPayoutRequest {
   id              String                @id @default(cuid())
-  salonId         String
+  cafeId         String
   walletId        String
   partnerId       String
   creditsRedeemed Decimal               @db.Decimal(12, 2)
@@ -2311,17 +2311,17 @@ model CreditPayoutRequest {
   approvedAt      DateTime?
   rejectionReason String?
   createdAt       DateTime              @default(now())
-  salon           Salon                 @relation(fields: [salonId], references: [id])
+  cafe           Cafe                 @relation(fields: [cafeId], references: [id])
   wallet          AffiliateCreditWallet @relation(fields: [walletId], references: [id], onDelete: Cascade)
   partner         Customer              @relation("AffiliatePayoutPartner", fields: [partnerId], references: [id])
 
-  @@index([salonId, status])
+  @@index([cafeId, status])
   @@index([walletId])
 }
 
 model TaxSlab {
   id        String   @id @default(cuid())
-  salonId   String
+  cafeId   String
   name      String
   slabFrom  Decimal  @db.Decimal(12, 2)
   slabTo    Decimal  @db.Decimal(12, 2)
@@ -2330,22 +2330,22 @@ model TaxSlab {
   sortOrder Int      @default(0)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
-  salon     Salon    @relation(fields: [salonId], references: [id])
+  cafe     Cafe    @relation(fields: [cafeId], references: [id])
 
-  @@index([salonId])
+  @@index([cafeId])
 }
 
 // PNL Category - replaces pnlCategories JSON
 model PnlCategory {
   id             String   @id @default(cuid())
-  salonId        String
+  cafeId        String
   name           String
   type           String // INCOME, EXPENSE
   sequenceNumber Int      @default(0)
   active         Boolean  @default(true)
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
-  salon          Salon    @relation(fields: [salonId], references: [id])
+  cafe          Cafe    @relation(fields: [cafeId], references: [id])
 
-  @@index([salonId])
+  @@index([cafeId])
 }

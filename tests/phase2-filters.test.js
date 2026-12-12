@@ -18,7 +18,7 @@ vi.mock("../src/lib/phase2.js", () => ({
   toAmount: (value) => Number(value || 0)
 }));
 vi.mock("../src/modules/owner/phase2/shared.js", () => ({
-  buildAppointmentScope: vi.fn((_req, branchId) => ({ salonId: "salon-1", ...(branchId ? { branchId } : {}) })),
+  buildAppointmentScope: vi.fn((_req, branchId) => ({ cafeId: "cafe-1", ...(branchId ? { branchId } : {}) })),
   fetchAppointment: vi.fn(),
   canAccessAppointment: vi.fn(() => true),
   logAppointmentChange: vi.fn(),
@@ -38,7 +38,7 @@ const buildApp = () => {
       id: "owner-1",
       userId: "owner-1",
       name: "Owner",
-      salonRole: "SALON_OWNER",
+      cafeRole: "CAFE_OWNER",
       permissions: {
         appointments: ["view"],
         inventory: ["view"],
@@ -52,7 +52,7 @@ const buildApp = () => {
         pos: true
       }
     };
-    req.salonId = "salon-1";
+    req.cafeId = "cafe-1";
     next();
   });
   const router = express.Router();
@@ -90,7 +90,7 @@ describe("phase2 filters", () => {
     expect(response.status).toBe(200);
     expect(prismaMock.appointment.findMany).toHaveBeenCalledWith(expect.objectContaining({
       where: expect.objectContaining({
-        salonId: "salon-1",
+        cafeId: "cafe-1",
         branchId: "branch-1",
         status: "CONFIRMED",
         bookingChannel: "PHONE",
@@ -114,7 +114,7 @@ describe("phase2 filters", () => {
     expect(response.status).toBe(200);
     expect(prismaMock.product.findMany).toHaveBeenCalledWith(expect.objectContaining({
       where: expect.objectContaining({
-        salonId: "salon-1",
+        cafeId: "cafe-1",
         categoryId: "category-1",
         productType: "RETAIL",
         OR: expect.arrayContaining([
@@ -136,7 +136,7 @@ describe("phase2 filters", () => {
     expect(response.status).toBe(200);
     expect(prismaMock.stockMovement.findMany).toHaveBeenCalledWith(expect.objectContaining({
       where: expect.objectContaining({
-        salonId: "salon-1",
+        cafeId: "cafe-1",
         branchId: "branch-1",
         productId: "product-1",
         movementType: "TRANSFER_OUT"
@@ -154,7 +154,7 @@ describe("phase2 filters", () => {
     expect(invoiceResponse.status).toBe(200);
     expect(prismaMock.invoice.findMany).toHaveBeenCalledWith(expect.objectContaining({
       where: expect.objectContaining({
-        salonId: "salon-1",
+        cafeId: "cafe-1",
         branchId: "branch-1",
         status: "PAID",
         OR: expect.arrayContaining([
@@ -174,7 +174,7 @@ describe("phase2 filters", () => {
     expect(paymentResponse.status).toBe(200);
     expect(prismaMock.payment.findMany).toHaveBeenCalledWith(expect.objectContaining({
       where: expect.objectContaining({
-        salonId: "salon-1",
+        cafeId: "cafe-1",
         mode: "CASH",
         type: "PAYMENT",
         OR: expect.arrayContaining([

@@ -2,7 +2,7 @@ import { prisma } from "../../../lib/prisma.js";
 import { buildCsv } from "../../../lib/phase2.js";
 import { dispatchCampaign } from "../../../lib/emailAutomation.js";
 import { getCampaignAudience } from "../../../lib/phase3.js";
-import { requireFeatureEnabled, requireSalonPermission } from "../../../middlewares/rbac.js";
+import { requireFeatureEnabled, requireCafePermission } from "../../../middlewares/rbac.js";
 import { schemas, validate } from "../../../middlewares/validate.js";
 
 const includeCampaign = {
@@ -42,14 +42,14 @@ export const registerCampaignRoutes = (ownerRouter) => {
     return { reachable, unreachable };
   };
 
-  ownerRouter.get("/campaigns", requireFeatureEnabled("campaigns"), requireSalonPermission("campaigns", "view"), async (req, res) => {
+  ownerRouter.get("/campaigns", requireFeatureEnabled("campaigns"), requireCafePermission("campaigns", "view"), async (req, res) => {
     const q = String(req.query.q || "").trim();
     const status = String(req.query.status || "").trim();
     const type = String(req.query.type || "").trim();
     const audienceFilter = String(req.query.audienceFilter || "").trim();
     res.json(await prisma.campaign.findMany({
       where: {
-        salonId: req.salonId,
+        cafeId: req.cafeId,
         ...(status ? { status } : {}),
         ...(type ? { type } : {}),
         ...(audienceFilter ? { audienceFilter } : {}),
@@ -66,13 +66,13 @@ export const registerCampaignRoutes = (ownerRouter) => {
       orderBy: { createdAt: "desc" }
     }));
   });
-  ownerRouter.post("/campaigns", requireFeatureEnabled("campaigns"), requireSalonPermission("campaigns", "create"), validate(schemas.campaign), async (req, res) => {
+  ownerRouter.post("/campaigns", requireFeatureEnabled("campaigns"), requireCafePermission("campaigns", "create"), validate(schemas.campaign), async (req, res) => {
     const audienceMetaError = getCampaignAudienceMetaError(req.body);
     if (audienceMetaError) return res.status(400).json({ message: audienceMetaError });
-    const audience = await getCampaignAudience(req.salonId, req.body.audienceFilter, req.body.audienceMeta || {});
+    const audience = await getCampaignAudience(req.cafeId, req.body.audienceFilter, req.body.audienceMeta || {});
     const created = await prisma.campaign.create({
       data: {
-        salonId: req.salonId,
+        cafeId: req.cafeId,
         name: req.body.name,
         type: req.body.type,
         status: req.body.scheduledFor ? "SCHEDULED" : "DRAFT",
@@ -92,10 +92,10 @@ export const registerCampaignRoutes = (ownerRouter) => {
     });
     res.status(201).json(created);
   });
-  ownerRouter.get("/campaigns/:id", requireFeatureEnabled("campaigns"), requireSalonPermission("campaigns", "view"), async (req, res) => {
-    const row = await prisma.campaign.findFirst({ where: { id: req.params.id, salonId: req.salonId }, include: includeCampaign });
+  ownerRouter.get("/campaigns/:id", requireFeatureEnabled("campaigns"), requireCafePermission("campaigns", "view"), async (req, res) => {
+    const row = await prisma.campaign.findFirst({ where: { id: req.params.id, cafeId: req.cafeId }, include: includeCampaign });
     if (!row) return res.status(404).json({ message: "Campaign not found" });
-    const audience = await getCampaignAudience(req.salonId, row.audienceFilter, row.audienceMeta || {});
+    const audience = await getCampaignAudience(req.cafeId, row.audienceFilter, row.audienceMeta || {});
     const { reachable, unreachable } = splitAudienceByReachability(row, audience);
     res.json({
       ...row,
@@ -105,12 +105,12 @@ export const registerCampaignRoutes = (ownerRouter) => {
       unreachablePreview: unreachable.slice(0, 20)
     });
   });
-  ownerRouter.patch("/campaigns/:id", requireFeatureEnabled("campaigns"), requireSalonPermission("campaigns", "edit"), validate(schemas.campaign), async (req, res) => {
+  ownerRouter.patch("/campaigns/:id", requireFeatureEnabled("campaigns"), requireCafePermission("campaigns", "edit"), validate(schemas.campaign), async (req, res) => {
     const audienceMetaError = getCampaignAudienceMetaError(req.body);
     if (audienceMetaError) return res.status(400).json({ message: audienceMetaError });
-    const row = await prisma.campaign.findFirst({ where: { id: req.params.id, salonId: req.salonId } });
+    const row = await prisma.campaign.findFirst({ where: { id: req.params.id, cafeId: req.cafeId } });
     if (!row) return res.status(404).json({ message: "Campaign not found" });
-    const audience = await getCampaignAudience(req.salonId, req.body.audienceFilter, req.body.audienceMeta || {});
+    const audience = await getCampaignAudience(req.cafeId, req.body.audienceFilter, req.body.audienceMeta || {});
     const updated = await prisma.campaign.update({
       where: { id: row.id },
       data: {
@@ -127,12 +127,12 @@ export const registerCampaignRoutes = (ownerRouter) => {
     await prisma.campaignLog.create({ data: { campaignId: row.id, eventType: "UPDATED", details: `Audience count: ${audience.length}` } });
     res.json(updated);
   });
-  ownerRouter.post("/campaigns/:id/duplicate", requireFeatureEnabled("campaigns"), requireSalonPermission("campaigns", "create"), async (req, res) => {
-    const row = await prisma.campaign.findFirst({ where: { id: req.params.id, salonId: req.salonId } });
+  ownerRouter.post("/campaigns/:id/duplicate", requireFeatureEnabled("campaigns"), requireCafePermission("campaigns", "create"), async (req, res) => {
+    const row = await prisma.campaign.findFirst({ where: { id: req.params.id, cafeId: req.cafeId } });
     if (!row) return res.status(404).json({ message: "Campaign not found" });
     const created = await prisma.campaign.create({
       data: {
-        salonId: req.salonId,
+        cafeId: req.cafeId,
         name: `${row.name} Copy`,
         type: row.type,
         status: "DRAFT",
@@ -146,8 +146,8 @@ export const registerCampaignRoutes = (ownerRouter) => {
     });
     res.status(201).json(created);
   });
-  ownerRouter.post("/campaigns/:id/schedule", requireFeatureEnabled("campaigns"), requireSalonPermission("campaigns", "edit"), validate(schemas.campaignAction), async (req, res) => {
-    const row = await prisma.campaign.findFirst({ where: { id: req.params.id, salonId: req.salonId } });
+  ownerRouter.post("/campaigns/:id/schedule", requireFeatureEnabled("campaigns"), requireCafePermission("campaigns", "edit"), validate(schemas.campaignAction), async (req, res) => {
+    const row = await prisma.campaign.findFirst({ where: { id: req.params.id, cafeId: req.cafeId } });
     if (!row) return res.status(404).json({ message: "Campaign not found" });
     const scheduledFor = req.body.scheduledFor ? new Date(req.body.scheduledFor) : new Date();
     const updated = await prisma.campaign.update({
@@ -157,19 +157,19 @@ export const registerCampaignRoutes = (ownerRouter) => {
     await prisma.campaignLog.create({ data: { campaignId: row.id, eventType: "SCHEDULED", details: `Scheduled for ${scheduledFor.toISOString()}` } });
     res.json(updated);
   });
-  ownerRouter.post("/campaigns/:id/send-placeholder", requireFeatureEnabled("campaigns"), requireSalonPermission("campaigns", "edit"), async (req, res) => {
-    const row = await prisma.campaign.findFirst({ where: { id: req.params.id, salonId: req.salonId } });
+  ownerRouter.post("/campaigns/:id/send-placeholder", requireFeatureEnabled("campaigns"), requireCafePermission("campaigns", "edit"), async (req, res) => {
+    const row = await prisma.campaign.findFirst({ where: { id: req.params.id, cafeId: req.cafeId } });
     if (!row) return res.status(404).json({ message: "Campaign not found" });
     const result = await dispatchCampaign({
-      salonId: req.salonId,
+      cafeId: req.cafeId,
       campaignId: row.id,
       actorUserId: req.user.userId,
       actorMembershipId: req.user.membershipId
     });
     res.json(result);
   });
-  ownerRouter.get("/campaigns/:id/logs", requireFeatureEnabled("campaigns"), requireSalonPermission("campaigns", "view"), async (req, res) => {
-    const row = await prisma.campaign.findFirst({ where: { id: req.params.id, salonId: req.salonId } });
+  ownerRouter.get("/campaigns/:id/logs", requireFeatureEnabled("campaigns"), requireCafePermission("campaigns", "view"), async (req, res) => {
+    const row = await prisma.campaign.findFirst({ where: { id: req.params.id, cafeId: req.cafeId } });
     if (!row) return res.status(404).json({ message: "Campaign not found" });
     const q = String(req.query.q || "").trim();
     const eventType = String(req.query.eventType || "").trim();
@@ -182,8 +182,8 @@ export const registerCampaignRoutes = (ownerRouter) => {
       orderBy: { createdAt: "desc" }
     }));
   });
-  ownerRouter.get("/campaigns/:id/logs/export.csv", requireFeatureEnabled("campaigns"), requireSalonPermission("campaigns", "view"), async (req, res) => {
-    const row = await prisma.campaign.findFirst({ where: { id: req.params.id, salonId: req.salonId } });
+  ownerRouter.get("/campaigns/:id/logs/export.csv", requireFeatureEnabled("campaigns"), requireCafePermission("campaigns", "view"), async (req, res) => {
+    const row = await prisma.campaign.findFirst({ where: { id: req.params.id, cafeId: req.cafeId } });
     if (!row) return res.status(404).json({ message: "Campaign not found" });
     const q = String(req.query.q || "").trim();
     const eventType = String(req.query.eventType || "").trim();

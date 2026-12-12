@@ -39,8 +39,8 @@ const buildApp = (overrides = {}) => {
     req.user = {
       userId: "owner-1",
       name: "Owner",
-      systemRole: "SALON_USER",
-      salonId: "salon-1",
+      systemRole: "CAFE_USER",
+      cafeId: "cafe-1",
       membershipId: "membership-1",
       featureFlags: {
         whatsapp: true,
@@ -52,7 +52,7 @@ const buildApp = (overrides = {}) => {
       },
       ...overrides
     };
-    req.salonId = req.user.salonId;
+    req.cafeId = req.user.cafeId;
     next();
   });
   const router = express.Router();
@@ -75,7 +75,7 @@ describe("phase4 communication routes", () => {
   it("updates WhatsApp log placeholder status", async () => {
     prismaMock.whatsAppLog.findFirst.mockResolvedValue({
       id: "log-1",
-      salonId: "salon-1",
+      cafeId: "cafe-1",
       metadata: null
     });
     prismaMock.whatsAppLog.update.mockResolvedValue({
@@ -100,7 +100,7 @@ describe("phase4 communication routes", () => {
   it("logs a WhatsApp reply placeholder note", async () => {
     prismaMock.whatsAppLog.findFirst.mockResolvedValue({
       id: "log-1",
-      salonId: "salon-1",
+      cafeId: "cafe-1",
       metadata: null
     });
     prismaMock.whatsAppLog.update.mockResolvedValue({
@@ -163,14 +163,14 @@ describe("phase4 communication routes", () => {
       channel: "EMAIL",
       email: "guest@example.com",
       templateType: "campaign_email",
-      message: "Hello from salon"
+      message: "Hello from cafe"
     });
 
     expect(response.status).toBe(201);
     expect(sendMailMock).toHaveBeenCalledWith(expect.objectContaining({
       to: "guest@example.com",
       subject: "campaign_email",
-      text: "Hello from salon"
+      text: "Hello from cafe"
     }));
     expect(prismaMock.whatsAppLog.create).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const prismaMock = {
-  salon: {
+  cafe: {
     findUnique: vi.fn()
   },
   catalogSetting: {
@@ -26,62 +26,62 @@ const {
 
 describe("phase3 public helpers", () => {
   beforeEach(() => {
-    prismaMock.salon.findUnique.mockReset();
+    prismaMock.cafe.findUnique.mockReset();
     prismaMock.catalogSetting.findFirst.mockReset();
     prismaMock.appointmentSetting.findFirst.mockReset();
     prismaMock.appointmentSetting.findMany.mockReset();
     prismaMock.ecommerceSetting.findUnique.mockReset();
   });
 
-  it("resolves public salon by custom slug", async () => {
-    prismaMock.salon.findUnique
+  it("resolves public cafe by custom slug", async () => {
+    prismaMock.cafe.findUnique
       .mockResolvedValueOnce(null)
       .mockResolvedValueOnce({
-        id: "salon-1",
-        slug: "demo-salon",
+        id: "cafe-1",
+        slug: "demo-cafe",
         status: "ACTIVE",
         featureFlags: { publicCatalog: true, digitalCatalog: true },
         branches: [],
         catalogSettings: [{ branchId: null, customSlug: "demo-custom", catalogEnabled: true }],
         ecommerceSettings: []
       });
-    prismaMock.catalogSetting.findFirst.mockResolvedValue({ salonId: "salon-1" });
+    prismaMock.catalogSetting.findFirst.mockResolvedValue({ cafeId: "cafe-1" });
     prismaMock.appointmentSetting.findMany.mockResolvedValue([]);
 
     const result = await resolvePublicSalonBySlug("demo-custom");
 
-    expect(result.salon.id).toBe("salon-1");
+    expect(result.cafe.id).toBe("cafe-1");
     expect(result.catalogSettings.customSlug).toBe("demo-custom");
   });
 
   it("blocks public store when ecommerce feature is disabled", async () => {
-    prismaMock.salon.findUnique.mockResolvedValue({
-      id: "salon-1",
+    prismaMock.cafe.findUnique.mockResolvedValue({
+      id: "cafe-1",
       status: "ACTIVE",
       featureFlags: { ecommerce: false }
     });
-    prismaMock.ecommerceSetting.findUnique.mockResolvedValue({ salonId: "salon-1", storeEnabled: true });
+    prismaMock.ecommerceSetting.findUnique.mockResolvedValue({ cafeId: "cafe-1", storeEnabled: true });
 
-    await expect(ensurePublicStoreEnabled("salon-1")).rejects.toMatchObject({
+    await expect(ensurePublicStoreEnabled("cafe-1")).rejects.toMatchObject({
       status: 403,
-      message: "E-commerce store is disabled for this salon"
+      message: "E-commerce store is disabled for this cafe"
     });
   });
 
   it("blocks public booking when online booking is disabled", async () => {
-    prismaMock.salon.findUnique.mockResolvedValue({
-      id: "salon-1",
+    prismaMock.cafe.findUnique.mockResolvedValue({
+      id: "cafe-1",
       status: "ACTIVE",
       featureFlags: { appointments: true }
     });
     prismaMock.appointmentSetting.findFirst
-      .mockResolvedValueOnce({ salonId: "salon-1", branchId: "branch-1", onlineBookingEnabled: false })
-      .mockResolvedValueOnce({ salonId: "salon-1", branchId: null, onlineBookingEnabled: false })
-      .mockResolvedValueOnce({ salonId: "salon-1", branchId: "branch-1", onlineBookingEnabled: false });
+      .mockResolvedValueOnce({ cafeId: "cafe-1", branchId: "branch-1", onlineBookingEnabled: false })
+      .mockResolvedValueOnce({ cafeId: "cafe-1", branchId: null, onlineBookingEnabled: false })
+      .mockResolvedValueOnce({ cafeId: "cafe-1", branchId: "branch-1", onlineBookingEnabled: false });
 
-    await expect(ensurePublicBookingEnabled("salon-1", "branch-1")).rejects.toMatchObject({
+    await expect(ensurePublicBookingEnabled("cafe-1", "branch-1")).rejects.toMatchObject({
       status: 403,
-      message: "Online booking is disabled for this salon"
+      message: "Online booking is disabled for this cafe"
     });
   });
 });

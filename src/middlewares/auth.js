@@ -22,42 +22,42 @@ export const authMiddleware = async (req, res, next) => {
     });
     if (!user || !user.isActive) return res.status(401).json({ message: "Invalid user" });
 
-    const membership = decoded.salonId
-      ? user.memberships.find((m) => m.salonId === decoded.salonId)
+    const membership = decoded.cafeId
+      ? user.memberships.find((m) => m.cafeId === decoded.cafeId)
       : null;
-    // Fix: customer profile must match the requested salon (or any salon if no salonId in token).
+    // Fix: customer profile must match the requested cafe (or any cafe if no cafeId in token).
     // Previous parenthesisation was ambiguous due to JS ternary precedence with `&&`.
     const customerProfile = user.systemRole === "CUSTOMER"
-      ? (decoded.salonId
-          ? (user.customerProfile && user.customerProfile.salonId === decoded.salonId ? user.customerProfile : null)
+      ? (decoded.cafeId
+          ? (user.customerProfile && user.customerProfile.cafeId === decoded.cafeId ? user.customerProfile : null)
           : user.customerProfile)
       : null;
 
-    const resolvedSalonId = membership?.salonId || customerProfile?.salonId || null;
+    const resolvedSalonId = membership?.cafeId || customerProfile?.cafeId || null;
 
     if (resolvedSalonId) {
-      const salon = await prisma.salon.findUnique({
+      const cafe = await prisma.cafe.findUnique({
         where: { id: resolvedSalonId },
         select: { status: true }
       });
-      if (!salon || salon.status === "SUSPENDED") {
-        return res.status(403).json({ message: "Salon access suspended" });
+      if (!cafe || cafe.status === "SUSPENDED") {
+        return res.status(403).json({ message: "Cafe access suspended" });
       }
     }
 
-    const [salon, subscription, salonSettings] = resolvedSalonId
+    const [cafe, subscription, cafeSettings] = resolvedSalonId
       ? await Promise.all([
-          prisma.salon.findUnique({
+          prisma.cafe.findUnique({
             where: { id: resolvedSalonId },
             select: { name: true, featureFlags: true }
           }),
           prisma.subscription.findFirst({
-            where: { salonId: resolvedSalonId, status: { in: ["ACTIVE", "TRIAL"] } },
+            where: { cafeId: resolvedSalonId, status: { in: ["ACTIVE", "TRIAL"] } },
             include: { plan: true },
             orderBy: { endsAt: "desc" }
           }),
-          prisma.salonSetting.findFirst({
-            where: { salonId: resolvedSalonId, branchId: null },
+          prisma.cafeSetting.findFirst({
+            where: { cafeId: resolvedSalonId, branchId: null },
             select: { advancedSettings: true }
           })
         ])
@@ -65,13 +65,13 @@ export const authMiddleware = async (req, res, next) => {
 
     const mergedFeatureFlags = {
       ...(subscription?.plan?.featureFlags || {}),
-      ...(salon?.featureFlags || {})
+      ...(cafe?.featureFlags || {})
     };
-    const accessControlSettings = (salonSettings?.advancedSettings && typeof salonSettings.advancedSettings === "object")
-      ? (salonSettings.advancedSettings.accessControl || {})
+    const accessControlSettings = (cafeSettings?.advancedSettings && typeof cafeSettings.advancedSettings === "object")
+      ? (cafeSettings.advancedSettings.accessControl || {})
       : {};
     const mergedPermissions = membership
-      ? membership.salonRole === "SALON_OWNER"
+      ? membership.cafeRole === "CAFE_OWNER"
         ? { ...defaultOwnerPermissions, ...(membership.permissions || {}) }
         : (membership.permissions || {})
       : null;
@@ -84,9 +84,9 @@ export const authMiddleware = async (req, res, next) => {
       systemRole: user.systemRole,
       customerId: customerProfile?.id || null,
       membershipId: membership?.id || null,
-      salonId: resolvedSalonId,
-      salonName: salon?.name || null,
-      salonRole: membership?.salonRole || null,
+      cafeId: resolvedSalonId,
+      cafeName: cafe?.name || null,
+      cafeRole: membership?.cafeRole || null,
       customRoleId: membership?.customRoleId || null,
       branchId: membership?.branchId || null,
       permissions: mergedPermissions,

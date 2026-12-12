@@ -32,8 +32,8 @@ const buildApp = () => {
     req.user = {
       userId: "user-1",
       name: "Owner User",
-      systemRole: "SALON_USER",
-      salonId: "salon-1",
+      systemRole: "CAFE_USER",
+      cafeId: "cafe-1",
       permissions: { support: ["view", "create"] },
       featureFlags: {}
     };
@@ -92,7 +92,7 @@ describe("owner support tickets", () => {
   it("blocks replies on closed tickets", async () => {
     prismaMock.supportTicket.findFirst.mockResolvedValue({
       id: "ticket-closed",
-      salonId: "salon-1",
+      cafeId: "cafe-1",
       status: "CLOSED"
     });
 
@@ -112,7 +112,7 @@ describe("owner support tickets", () => {
     expect(response.status).toBe(200);
     expect(prismaMock.supportTicket.findMany).toHaveBeenCalledWith(expect.objectContaining({
       where: expect.objectContaining({
-        salonId: "salon-1",
+        cafeId: "cafe-1",
         status: "OPEN",
         priority: "HIGH",
         OR: expect.arrayContaining([

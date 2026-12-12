@@ -12,7 +12,7 @@ const prismaMock = {
   plan: {
     findMany: vi.fn()
   },
-  salon: {
+  cafe: {
     findUnique: vi.fn()
   },
   service: {
@@ -33,12 +33,12 @@ const buildApp = () => {
   return app;
 };
 
-describe("public single-salon routes", () => {
+describe("public single-cafe routes", () => {
   beforeEach(() => {
     prismaMock.demoLead.create.mockReset();
     prismaMock.globalSetting.findFirst.mockReset();
     prismaMock.plan.findMany.mockReset();
-    prismaMock.salon.findUnique.mockReset();
+    prismaMock.cafe.findUnique.mockReset();
     prismaMock.service.findMany.mockReset();
   });
 
@@ -61,7 +61,7 @@ describe("public single-salon routes", () => {
       name: "QA Lead",
       email: "qa@example.com",
       phone: "+913001234567",
-      company: "QA Salon",
+      company: "QA Cafe",
       message: "Need demo"
     });
 

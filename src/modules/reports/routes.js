@@ -1,10 +1,16 @@
 import { Router } from "express";
 import { prisma } from "../../lib/prisma.js";
 import { appendTotalRow, attachBranchStock, buildCsv, isOwnScopedStaff, normalizeBranchId, toAmount } from "../../lib/phase2.js";
-import { requireAuth, requireFeatureEnabled, requireSalonContext, requireSalonPermission } from "../../middlewares/rbac.js";
+import { requireAuth, requireFeatureEnabled, requireCafeContext, requireCafePermission } from "../../middlewares/rbac.js";
 
 export const reportsRouter = Router();
-reportsRouter.use(requireAuth, requireSalonContext, requireFeatureEnabled("reports"), requireSalonPermission("reports", "view"));
+reportsRouter.use((req, res, next) => {
+  if (req.url === "/appointments" || req.url.startsWith("/appointments/") || req.url.startsWith("/appointments?")) {
+    return res.status(410).json({ message: "Appointment reports are disabled in Cafe POS" });
+  }
+  next();
+});
+reportsRouter.use(requireAuth, requireCafeContext, requireFeatureEnabled("reports"), requireCafePermission("reports", "view"));
 
 const asyncHandler = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 const originalGet = reportsRouter.get.bind(reportsRouter);
@@ -62,16 +68,16 @@ const buildInvoiceWhere = (req, branchId) => {
       : {});
 
   const itemsFilters = [];
-  if (stylistId) itemsFilters.push({ staffUserSalonId: stylistId });
+  if (stylistId) itemsFilters.push({ staffUserCafeId: stylistId });
   if (productId) itemsFilters.push({ productId });
   if (serviceId) itemsFilters.push({ serviceId });
   if (categoryId) itemsFilters.push({ product: { categoryId } });
   if (isOwnScopedStaff(req, "reports")) {
-    itemsFilters.push({ staffUserSalonId: req.user.membershipId });
+    itemsFilters.push({ staffUserCafeId: req.user.membershipId });
   }
 
   return {
-    salonId: req.salonId,
+    cafeId: req.cafeId,
     ...(branchId ? { branchId } : {}),
     ...(itemsFilters.length > 0 ? { items: { some: { AND: itemsFilters } } } : {}),
     ...(customerId ? { customerId } : {}),
@@ -81,7 +87,7 @@ const buildInvoiceWhere = (req, branchId) => {
 };
 
 const buildPaymentWhere = (req, branchId) => ({
-  salonId: req.salonId,
+  cafeId: req.cafeId,
   invoice: { is: buildInvoiceWhere(req, branchId) }
 });
 
@@ -92,12 +98,12 @@ const buildAppointmentWhere = (req, branchId) => {
   const status = req.query.status;
   const date = req.query.date ? parseDateSafe(req.query.date, false) : null;
   return {
-    salonId: req.salonId,
+    cafeId: req.cafeId,
     ...(branchId ? { branchId } : {}),
     ...(isOwnScopedStaff(req, "reports")
-      ? { items: { some: { assignedStaff: { some: { userSalonId: req.user.membershipId } } } } }
+      ? { items: { some: { assignedStaff: { some: { userCafeId: req.user.membershipId } } } } }
       : stylistId
-        ? { items: { some: { assignedStaff: { some: { userSalonId: stylistId } } } } }
+        ? { items: { some: { assignedStaff: { some: { userCafeId: stylistId } } } } }
         : {}),
     ...(status ? { status } : {}),
     ...(date
@@ -141,11 +147,11 @@ reportsRouter.get("/sales-summary-dashboard", async (req, res) => {
   const start = parseDateSafe(req.query.start, false);
   const end = parseDateSafe(req.query.end, true);
 
-  const salonSettings = await prisma.salonSetting.findFirst({
-    where: { salonId: req.salonId, branchId: null }
+  const cafeSettings = await prisma.cafeSetting.findFirst({
+    where: { cafeId: req.cafeId, branchId: null }
   });
-  const advancedSettings = salonSettings?.advancedSettings && typeof salonSettings.advancedSettings === "object"
-    ? salonSettings.advancedSettings
+  const advancedSettings = cafeSettings?.advancedSettings && typeof cafeSettings.advancedSettings === "object"
+    ? cafeSettings.advancedSettings
     : {};
   const inclusiveTax = advancedSettings?.taxMapping?.inclusiveTax === true;
 
@@ -310,7 +316,7 @@ reportsRouter.get("/sales-summary-dashboard", async (req, res) => {
   const totalGuestFootfall = allFootfallCustomerIds.size;
   const newGuests = await prisma.customer.findMany({
     where: {
-      salonId: req.salonId,
+      cafeId: req.cafeId,
       ...(start || end ? {
         createdAt: {
           ...(start ? { gte: start } : {}),
@@ -504,7 +510,7 @@ reportsRouter.get("/appointments", async (req, res) => {
   const mapped = rows.map((r) => {
     const total = r.items?.reduce((s, i) => s + toAmount(i.lineTotal || i.unitPrice || 0), 0) || 0;
     const services = r.items?.map((i) => i.service?.name || i.serviceName).filter(Boolean).join(", ") || "-";
-    const staff = r.items?.flatMap((i) => i.assignedStaff || []).map((a) => a.userSalon?.user?.name).filter(Boolean).join(", ") || "-";
+    const staff = r.items?.flatMap((i) => i.assignedStaff || []).map((a) => a.userCafe?.user?.name).filter(Boolean).join(", ") || "-";
     return {
       Date: r.startAt,
       Customer: r.customer?.name || "Walk-in",
@@ -531,16 +537,16 @@ const sendStaffPerformance = async (req, res) => {
   invoices.forEach((invoice) => {
     if (invoice.customerId) {
       invoice.items.forEach((item) => {
-        if (!item.staffUserSalonId) return;
-        const guestSet = uniqueGuests[item.staffUserSalonId] || (uniqueGuests[item.staffUserSalonId] = new Set());
+        if (!item.staffUserCafeId) return;
+        const guestSet = uniqueGuests[item.staffUserCafeId] || (uniqueGuests[item.staffUserCafeId] = new Set());
         guestSet.add(invoice.customerId);
       });
     }
 
     invoice.items.forEach((item) => {
-      if (!item.staffUserSalonId) return;
-      const row = summary[item.staffUserSalonId] || (summary[item.staffUserSalonId] = {
-        staffId: item.staffUserSalonId,
+      if (!item.staffUserCafeId) return;
+      const row = summary[item.staffUserCafeId] || (summary[item.staffUserCafeId] = {
+        staffId: item.staffUserCafeId,
         staffName: item.staffName || "Assigned Staff",
         totalServicesDone: 0,
         uniqueGuestCount: 0,
@@ -633,12 +639,12 @@ reportsRouter.get("/product-sales", async (req, res) => {
     where: {
       itemType: "PRODUCT",
       invoice: { is: buildInvoiceWhere(req, branchId) },
-      ...(isOwnScopedStaff(req, "reports") ? { staffUserSalonId: req.user.membershipId } : {})
+      ...(isOwnScopedStaff(req, "reports") ? { staffUserCafeId: req.user.membershipId } : {})
     },
     include: {
       product: { include: { category: true } },
       invoice: { include: { customer: true, payments: true } },
-      staffUserSalon: { include: { user: true } }
+      staffUserCafe: { include: { user: true } }
     },
     orderBy: { id: "desc" }
   });
@@ -737,9 +743,9 @@ reportsRouter.get("/service-sales", async (req, res) => {
     where: {
       itemType: "SERVICE",
       invoice: { is: buildInvoiceWhere(req, branchId) },
-      ...(isOwnScopedStaff(req, "reports") ? { staffUserSalonId: req.user.membershipId } : {})
+      ...(isOwnScopedStaff(req, "reports") ? { staffUserCafeId: req.user.membershipId } : {})
     },
-    include: { invoice: { include: { customer: true, payments: true } }, staffUserSalon: { include: { user: true } } }
+    include: { invoice: { include: { customer: true, payments: true } }, staffUserCafe: { include: { user: true } } }
   });
 
   const serviceIds = [...new Set(rows.map(r => r.serviceId).filter(Boolean))];
@@ -761,7 +767,7 @@ reportsRouter.get("/service-sales", async (req, res) => {
       "TIME": dateObj.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit", hour12: false }),
       "GUEST NAME": inv?.customer?.name || "Walk-in",
       "GUEST NUMBER": inv?.customer?.phone || "-",
-      "STAFF": row.staffUserSalon?.user?.name || row.staffName || "-",
+      "STAFF": row.staffUserCafe?.user?.name || row.staffName || "-",
       "INVOICE NO": inv?.invoiceNumber || "-",
       "SERVICE": svc?.name || row.serviceName || "-",
       "CATEGORY": svc?.category?.name || "-",
@@ -788,8 +794,8 @@ reportsRouter.get("/memberships", async (req, res) => {
   const rows = await prisma.customerMembership.findMany({
     where: {
       ...(isOwnScopedStaff(req, "reports")
-        ? { salonId: req.salonId, soldInvoice: { is: { items: { some: { staffUserSalonId: req.user.membershipId } } } } }
-        : { salonId: req.salonId }),
+        ? { cafeId: req.cafeId, soldInvoice: { is: { items: { some: { staffUserCafeId: req.user.membershipId } } } } }
+        : { cafeId: req.cafeId }),
       ...(start || end ? {
         createdAt: {
           ...(start ? { gte: start } : {}),
@@ -817,10 +823,10 @@ reportsRouter.get("/packages", async (req, res) => {
   const end = parseDateSafe(req.query.end, true);
   const rows = await prisma.customerPackage.findMany({
     where: {
-      salonId: req.salonId,
+      cafeId: req.cafeId,
       ...(branchId ? { branchId } : {}),
       ...(isOwnScopedStaff(req, "reports")
-        ? { soldInvoice: { is: { items: { some: { staffUserSalonId: req.user.membershipId } } } } }
+        ? { soldInvoice: { is: { items: { some: { staffUserCafeId: req.user.membershipId } } } } }
         : {}),
       ...(start || end ? {
         createdAt: {
@@ -832,7 +838,7 @@ reportsRouter.get("/packages", async (req, res) => {
     include: {
       package: { include: { services: true } },
       customer: true,
-      soldInvoice: { include: { items: { include: { staffUserSalon: { include: { user: true } } } }, payments: true } }
+      soldInvoice: { include: { items: { include: { staffUserCafe: { include: { user: true } } } }, payments: true } }
     },
     orderBy: { createdAt: "desc" }
   });
@@ -840,7 +846,7 @@ reportsRouter.get("/packages", async (req, res) => {
   const mapped = rows.map((r, idx) => {
     const inv = r.soldInvoice;
     const packageItem = inv?.items?.find(i => i.itemType === "PACKAGE" && i.packageId === r.packageId);
-    const staff = packageItem?.staffUserSalon?.user?.name || packageItem?.staffName || "-";
+    const staff = packageItem?.staffUserCafe?.user?.name || packageItem?.staffName || "-";
     const purchaseDate = r.createdAt ? new Date(r.createdAt).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }).replace(/ /g, "-") : "-";
     const businessDate = inv?.createdAt ? new Date(inv.createdAt).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }).replace(/ /g, "-") : purchaseDate;
     const expiryDate = r.validUntil ? new Date(r.validUntil).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }).replace(/ /g, "-") : "-";
@@ -874,7 +880,7 @@ reportsRouter.get("/stock", async (req, res) => {
   const branchId = normalizeBranchId(req.query.branchId);
   if (req.query.summary === "products") {
     const products = await prisma.product.findMany({
-      where: { salonId: req.salonId, isActive: true, ...(branchId ? { OR: [{ branchId }, { branchId: null }] } : {}) },
+      where: { cafeId: req.cafeId, isActive: true, ...(branchId ? { OR: [{ branchId }, { branchId: null }] } : {}) },
       include: { category: true, branch: true },
       orderBy: { name: "asc" }
     });
@@ -883,7 +889,7 @@ reportsRouter.get("/stock", async (req, res) => {
 
   if (req.query.format === "daily-stock") {
     const products = await prisma.product.findMany({
-      where: { salonId: req.salonId, isActive: true, ...(branchId ? { OR: [{ branchId }, { branchId: null }, { stockMovements: { some: { branchId } } }] } : {}) },
+      where: { cafeId: req.cafeId, isActive: true, ...(branchId ? { OR: [{ branchId }, { branchId: null }, { stockMovements: { some: { branchId } } }] } : {}) },
       include: { category: true, branch: true },
       orderBy: { name: "asc" }
     });
@@ -907,7 +913,7 @@ reportsRouter.get("/stock", async (req, res) => {
   }
 
   res.json(await prisma.stockMovement.findMany({
-    where: { salonId: req.salonId, ...(branchId ? { branchId } : {}) },
+    where: { cafeId: req.cafeId, ...(branchId ? { branchId } : {}) },
     include: { product: true },
     orderBy: { createdAt: "desc" }
   }));
@@ -918,7 +924,7 @@ reportsRouter.get("/low-stock", async (req, res) => {
   const productId = req.query.productId;
   const products = await prisma.product.findMany({
     where: {
-      salonId: req.salonId,
+      cafeId: req.cafeId,
       isActive: true,
       ...(productId ? { id: productId } : {}),
       ...(branchId ? { OR: [{ branchId }, { branchId: null }, { stockMovements: { some: { branchId } } }] } : {})
@@ -934,13 +940,13 @@ reportsRouter.get("/customers", async (req, res) => {
   const customers = await prisma.customer.findMany({
     where: isOwnScopedStaff(req, "reports")
       ? {
-          salonId: req.salonId,
+          cafeId: req.cafeId,
           OR: [
-            { appointments: { some: { items: { some: { assignedStaff: { some: { userSalonId: req.user.membershipId } } } } } } },
-            { invoices: { some: { items: { some: { staffUserSalonId: req.user.membershipId } } } } }
+            { appointments: { some: { items: { some: { assignedStaff: { some: { userCafeId: req.user.membershipId } } } } } } },
+            { invoices: { some: { items: { some: { staffUserCafeId: req.user.membershipId } } } } }
           ]
         }
-      : { salonId: req.salonId, invoices: { some: {} } },
+      : { cafeId: req.cafeId, invoices: { some: {} } },
     include: {
       invoices: { include: { payments: true, items: true } },
       memberships: { include: { membershipPlan: true, usageLogs: true } },
@@ -953,14 +959,14 @@ reportsRouter.get("/customers", async (req, res) => {
   const customersWithPurchases = customers.filter((c) => c.invoices.length > 0);
 
   const giftCardRedemptions = await prisma.giftCardRedemption.findMany({
-    where: { salonId: req.salonId },
+    where: { cafeId: req.cafeId },
     include: { giftCard: true }
   });
   const couponRedemptions = await prisma.couponRedemption.findMany({
-    where: { coupon: { salonId: req.salonId } }
+    where: { coupon: { cafeId: req.cafeId } }
   });
   const loyaltyTxns = await prisma.loyaltyTransaction.findMany({
-    where: { salonId: req.salonId }
+    where: { cafeId: req.cafeId }
   });
 
   const gcByCustomer = {};
@@ -1103,7 +1109,7 @@ reportsRouter.get("/export.csv", async (req, res) => {
     invoices.map((invoice) => [
       invoice.invoiceNumber,
       invoice.customer?.name || "Walk-in",
-      invoice.branch?.name || "Main salon",
+      invoice.branch?.name || "Main cafe",
       invoice.status,
       toAmount(invoice.total).toFixed(2),
       toAmount(invoice.paidAmount).toFixed(2),
@@ -1128,7 +1134,7 @@ reportsRouter.get("/export.xls", async (req, res) => {
   const rows = invoices.map((invoice) => [
     invoice.invoiceNumber,
     invoice.customer?.name || "Walk-in",
-    invoice.branch?.name || "Main salon",
+    invoice.branch?.name || "Main cafe",
     invoice.status,
     toAmount(invoice.total).toFixed(2),
     toAmount(invoice.paidAmount).toFixed(2),
@@ -1248,20 +1254,20 @@ reportsRouter.get("/day-wise", async (req, res) => {
 
 // Service Reminder report
 reportsRouter.get("/service-reminder", async (req, res) => {
-  const salonId = req.salonId;
+  const cafeId = req.cafeId;
   const { start, end } = req.query;
 
-  const salon = await prisma.salon.findUnique({ where: { id: salonId }, select: { serviceReminderDays: true } });
-  const reminderDays = salon?.serviceReminderDays || 30;
+  const cafe = await prisma.cafe.findUnique({ where: { id: cafeId }, select: { serviceReminderDays: true } });
+  const reminderDays = cafe?.serviceReminderDays || 30;
 
   const sinceDate = start ? parseDateSafe(start) : new Date(Date.now() - reminderDays * 24 * 60 * 60 * 1000);
   const untilDate = end ? parseDateSafe(end, true) : new Date();
 
   const customers = await prisma.customer.findMany({
-    where: { salonId, isDeleted: false },
+    where: { cafeId, isDeleted: false },
     include: {
       invoices: {
-        where: { salonId, createdAt: { gte: sinceDate, lte: untilDate } },
+        where: { cafeId, createdAt: { gte: sinceDate, lte: untilDate } },
         include: { items: { include: { service: true } } },
         orderBy: { createdAt: "desc" },
         take: 1
@@ -1294,9 +1300,9 @@ reportsRouter.get("/service-reminder", async (req, res) => {
 
 // Feedback report
 reportsRouter.get("/feedback", async (req, res) => {
-  const salonId = req.salonId;
+  const cafeId = req.cafeId;
   const { start, end } = req.query;
-  const where = { salonId };
+  const where = { cafeId };
   if (start || end) {
     where.createdAt = {};
     if (start) where.createdAt.gte = parseDateSafe(start);
@@ -1307,7 +1313,7 @@ reportsRouter.get("/feedback", async (req, res) => {
     where,
     include: {
       customer: { select: { name: true } },
-      staffUserSalon: { include: { user: { select: { name: true } } } },
+      staffUserCafe: { include: { user: { select: { name: true } } } },
       service: { select: { name: true } },
       branch: { select: { name: true } }
     },
@@ -1317,7 +1323,7 @@ reportsRouter.get("/feedback", async (req, res) => {
   const rows = feedbacks.map((f) => ({
     "Date": f.createdAt ? new Date(f.createdAt).toLocaleDateString() : "-",
     "Customer": f.customer?.name || "-",
-    "Staff": f.staffUserSalon?.user?.name || "-",
+    "Staff": f.staffUserCafe?.user?.name || "-",
     "Service": f.service?.name || "-",
     "Rating": f.rating || 0,
     "Comment": f.message || "-"

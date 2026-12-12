@@ -50,20 +50,20 @@ describe("super admin demo lead workflow", () => {
   it("approves a demo lead and returns invite payload", async () => {
     approveDemoLeadMock.mockResolvedValue({
       leadId: "lead-1",
-      salon: { id: "salon-1", name: "Demo Salon" },
+      cafe: { id: "cafe-1", name: "Demo Cafe" },
       owner: { email: "lead@test.com" },
       delivery: { mode: "json" }
     });
 
     const response = await request(buildApp()).post("/super-admin/demo-leads/lead-1/approve").send({
-      salonName: "Demo Salon",
-      businessType: "Salon",
+      cafeName: "Demo Cafe",
+      businessType: "Cafe",
       trialDays: 7,
       reviewNote: "Approved"
     });
 
     expect(response.status).toBe(201);
-    expect(response.body.salon.id).toBe("salon-1");
+    expect(response.body.cafe.id).toBe("cafe-1");
     expect(approveDemoLeadMock).toHaveBeenCalledWith(expect.objectContaining({
       leadId: "lead-1",
       actorName: "Super Admin"

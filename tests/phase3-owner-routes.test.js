@@ -36,8 +36,8 @@ const buildApp = (overrides = {}) => {
     req.user = {
       userId: "owner-1",
       name: "Owner",
-      systemRole: "SALON_USER",
-      salonId: "salon-1",
+      systemRole: "CAFE_USER",
+      cafeId: "cafe-1",
       featureFlags: {
         campaigns: true,
         messageTemplates: true
@@ -48,7 +48,7 @@ const buildApp = (overrides = {}) => {
       },
       ...overrides
     };
-    req.salonId = req.user.salonId;
+    req.cafeId = req.user.cafeId;
     next();
   });
   const router = express.Router();
@@ -96,14 +96,14 @@ describe("phase3 owner routes", () => {
 
   it("passes campaign list and log filters to the database query", async () => {
     prismaMock.campaign.findMany.mockResolvedValue([]);
-    prismaMock.campaign.findFirst.mockResolvedValue({ id: "campaign-1", salonId: "salon-1" });
+    prismaMock.campaign.findFirst.mockResolvedValue({ id: "campaign-1", cafeId: "cafe-1" });
     prismaMock.campaignLog.findMany.mockResolvedValue([]);
 
     const listResponse = await request(buildApp()).get("/owner/campaigns?q=birthday&status=SENT&type=WHATSAPP&audienceFilter=BIRTHDAY_CUSTOMERS");
     expect(listResponse.status).toBe(200);
     expect(prismaMock.campaign.findMany).toHaveBeenCalledWith(expect.objectContaining({
       where: expect.objectContaining({
-        salonId: "salon-1",
+        cafeId: "cafe-1",
         status: "SENT",
         type: "WHATSAPP",
         audienceFilter: "BIRTHDAY_CUSTOMERS",

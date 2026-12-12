@@ -6,7 +6,7 @@ import {
   getCustomerValidLoyaltyBalance,
   recordLoyaltyTransaction
 } from "../../../lib/phase4.js";
-import { requireFeatureEnabled, requireSalonPermission } from "../../../middlewares/rbac.js";
+import { requireFeatureEnabled, requireCafePermission } from "../../../middlewares/rbac.js";
 import { schemas, validate } from "../../../middlewares/validate.js";
 
 const withDates = (start, end) => (
@@ -16,15 +16,15 @@ const withDates = (start, end) => (
 );
 
 export const registerLoyaltyRoutes = (ownerRouter) => {
-  ownerRouter.get("/loyalty/rules", requireFeatureEnabled("loyalty"), requireSalonPermission("loyalty", "view"), async (req, res) => {
+  ownerRouter.get("/loyalty/rules", requireFeatureEnabled("loyalty"), requireCafePermission("loyalty", "view"), async (req, res) => {
     const branchId = req.query.branchId ? String(req.query.branchId) : null;
-    res.json(await prisma.loyaltyRule.findMany({ where: { salonId: req.salonId, ...(branchId ? { OR: [{ branchId }, { branchId: null }] } : {}) }, orderBy: { updatedAt: "desc" } }));
+    res.json(await prisma.loyaltyRule.findMany({ where: { cafeId: req.cafeId, ...(branchId ? { OR: [{ branchId }, { branchId: null }] } : {}) }, orderBy: { updatedAt: "desc" } }));
   });
 
-  ownerRouter.post("/loyalty/rules", requireFeatureEnabled("loyalty"), requireSalonPermission("loyalty", "create"), validate(schemas.loyaltyRule), async (req, res) => {
+  ownerRouter.post("/loyalty/rules", requireFeatureEnabled("loyalty"), requireCafePermission("loyalty", "create"), validate(schemas.loyaltyRule), async (req, res) => {
     const row = await prisma.loyaltyRule.create({
       data: {
-        salonId: req.salonId,
+        cafeId: req.cafeId,
         branchId: req.body.branchId || null,
         name: req.body.name,
         pointsPerCurrency: req.body.pointsPerCurrency,
@@ -41,7 +41,7 @@ export const registerLoyaltyRoutes = (ownerRouter) => {
       }
     });
     await createAuditLog({
-      salonId: req.salonId,
+      cafeId: req.cafeId,
       actorUserId: req.user.userId,
       actorMembershipId: req.user.membershipId,
       module: "LOYALTY",
@@ -53,8 +53,8 @@ export const registerLoyaltyRoutes = (ownerRouter) => {
     res.status(201).json(row);
   });
 
-  ownerRouter.patch("/loyalty/rules/:id", requireFeatureEnabled("loyalty"), requireSalonPermission("loyalty", "edit"), validate(schemas.loyaltyRule), async (req, res) => {
-    const row = await prisma.loyaltyRule.findFirst({ where: { id: req.params.id, salonId: req.salonId } });
+  ownerRouter.patch("/loyalty/rules/:id", requireFeatureEnabled("loyalty"), requireCafePermission("loyalty", "edit"), validate(schemas.loyaltyRule), async (req, res) => {
+    const row = await prisma.loyaltyRule.findFirst({ where: { id: req.params.id, cafeId: req.cafeId } });
     if (!row) return res.status(404).json({ message: "Loyalty rule not found" });
     const updated = await prisma.loyaltyRule.update({
       where: { id: row.id },
@@ -75,7 +75,7 @@ export const registerLoyaltyRoutes = (ownerRouter) => {
       }
     });
     await createAuditLog({
-      salonId: req.salonId,
+      cafeId: req.cafeId,
       actorUserId: req.user.userId,
       actorMembershipId: req.user.membershipId,
       module: "LOYALTY",
@@ -87,13 +87,13 @@ export const registerLoyaltyRoutes = (ownerRouter) => {
     res.json(updated);
   });
 
-  ownerRouter.get("/loyalty/transactions", requireFeatureEnabled("loyalty"), requireSalonPermission("loyalty", "view"), async (req, res) => {
+  ownerRouter.get("/loyalty/transactions", requireFeatureEnabled("loyalty"), requireCafePermission("loyalty", "view"), async (req, res) => {
     const start = req.query.start ? String(req.query.start) : null;
     const end = req.query.end ? String(req.query.end) : null;
     const branchId = req.query.branchId ? String(req.query.branchId) : null;
     res.json(await prisma.loyaltyTransaction.findMany({
       where: {
-        salonId: req.salonId,
+        cafeId: req.cafeId,
         ...(branchId ? { branchId } : {}),
         ...(req.query.customerId ? { customerId: String(req.query.customerId) } : {}),
         ...withDates(start, end)
@@ -103,11 +103,11 @@ export const registerLoyaltyRoutes = (ownerRouter) => {
     }));
   });
 
-  ownerRouter.post("/loyalty/adjust", requireFeatureEnabled("loyalty"), requireSalonPermission("loyalty", "edit"), validate(schemas.loyaltyAdjust), async (req, res) => {
-    const customer = await prisma.customer.findFirst({ where: { id: req.body.customerId, salonId: req.salonId } });
+  ownerRouter.post("/loyalty/adjust", requireFeatureEnabled("loyalty"), requireCafePermission("loyalty", "edit"), validate(schemas.loyaltyAdjust), async (req, res) => {
+    const customer = await prisma.customer.findFirst({ where: { id: req.body.customerId, cafeId: req.cafeId } });
     if (!customer) return res.status(404).json({ message: "Customer not found" });
     const row = await recordLoyaltyTransaction({
-      salonId: req.salonId,
+      cafeId: req.cafeId,
       branchId: req.body.branchId || null,
       customerId: customer.id,
       createdByMembershipId: req.user.membershipId,
@@ -116,7 +116,7 @@ export const registerLoyaltyRoutes = (ownerRouter) => {
       note: req.body.note || "Manual loyalty adjustment"
     });
     await createAuditLog({
-      salonId: req.salonId,
+      cafeId: req.cafeId,
       actorUserId: req.user.userId,
       actorMembershipId: req.user.membershipId,
       module: "LOYALTY",
@@ -129,14 +129,14 @@ export const registerLoyaltyRoutes = (ownerRouter) => {
     res.status(201).json(row);
   });
 
-  ownerRouter.get("/loyalty/reports", requireFeatureEnabled("loyalty"), requireSalonPermission("loyalty", "view"), async (req, res) => {
+  ownerRouter.get("/loyalty/reports", requireFeatureEnabled("loyalty"), requireCafePermission("loyalty", "view"), async (req, res) => {
     const start = req.query.start ? String(req.query.start) : null;
     const end = req.query.end ? String(req.query.end) : null;
     const branchId = req.query.branchId ? String(req.query.branchId) : null;
-    const where = { salonId: req.salonId, ...(branchId ? { branchId } : {}), ...withDates(start, end) };
+    const where = { cafeId: req.cafeId, ...(branchId ? { branchId } : {}), ...withDates(start, end) };
     const topCustomerWhere = branchId
-      ? { salonId: req.salonId, invoices: { some: { branchId } } }
-      : { salonId: req.salonId };
+      ? { cafeId: req.cafeId, invoices: { some: { branchId } } }
+      : { cafeId: req.cafeId };
     const [transactions, topCustomers] = await Promise.all([
       prisma.loyaltyTransaction.findMany({ where, include: { customer: true }, orderBy: { createdAt: "desc" } }),
       prisma.customer.findMany({ where: topCustomerWhere, orderBy: { loyaltyPoints: "desc" }, take: 10 })
@@ -155,14 +155,14 @@ export const registerLoyaltyRoutes = (ownerRouter) => {
     });
   });
 
-  ownerRouter.get("/customers/:id/loyalty", requireFeatureEnabled("loyalty"), requireSalonPermission("customers", "view"), async (req, res) => {
-    const customer = await prisma.customer.findFirst({ where: { id: req.params.id, salonId: req.salonId } });
+  ownerRouter.get("/customers/:id/loyalty", requireFeatureEnabled("loyalty"), requireCafePermission("customers", "view"), async (req, res) => {
+    const customer = await prisma.customer.findFirst({ where: { id: req.params.id, cafeId: req.cafeId } });
     if (!customer) return res.status(404).json({ message: "Customer not found" });
     const branchId = req.query.branchId ? String(req.query.branchId) : null;
     const [rule, history, validBalance] = await Promise.all([
-      getActiveLoyaltyRule(req.salonId),
+      getActiveLoyaltyRule(req.cafeId),
       prisma.loyaltyTransaction.findMany({
-        where: { salonId: req.salonId, customerId: customer.id, ...(branchId ? { branchId } : {}) },
+        where: { cafeId: req.cafeId, customerId: customer.id, ...(branchId ? { branchId } : {}) },
         include: { invoice: true, order: true },
         orderBy: { createdAt: "desc" }
       }),

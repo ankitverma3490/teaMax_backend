@@ -21,12 +21,12 @@ const providers = {
 
 const getProvider = (name) => providers[String(name || "stub").toLowerCase()] || providers.stub;
 
-export const sendSms = async ({ salonId, to, message, senderId }) => {
+export const sendSms = async ({ cafeId, to, message, senderId }) => {
   if (!to || !message) {
     return { success: false, error: "to and message are required" };
   }
-  const settings = await prisma.salonSetting.findFirst({
-    where: { salonId, branchId: null },
+  const settings = await prisma.cafeSetting.findFirst({
+    where: { cafeId, branchId: null },
     select: { smsSettings: true }
   });
   const smsSettings = settings?.smsSettings && typeof settings.smsSettings === "object"
@@ -44,7 +44,7 @@ export const sendSms = async ({ salonId, to, message, senderId }) => {
     });
     await prisma.auditLog.create({
       data: {
-        salonId,
+        cafeId,
         module: "SMS",
         action: "SMS_SENT",
         entityType: "SMS",
@@ -57,7 +57,7 @@ export const sendSms = async ({ salonId, to, message, senderId }) => {
   } catch (error) {
     await prisma.auditLog.create({
       data: {
-        salonId,
+        cafeId,
         module: "SMS",
         action: "SMS_FAILED",
         entityType: "SMS",
@@ -70,9 +70,9 @@ export const sendSms = async ({ salonId, to, message, senderId }) => {
   }
 };
 
-export const getSmsSettings = async (salonId) => {
-  const settings = await prisma.salonSetting.findFirst({
-    where: { salonId, branchId: null },
+export const getSmsSettings = async (cafeId) => {
+  const settings = await prisma.cafeSetting.findFirst({
+    where: { cafeId, branchId: null },
     select: { smsSettings: true }
   });
   return settings?.smsSettings && typeof settings.smsSettings === "object"

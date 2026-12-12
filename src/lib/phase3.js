@@ -7,7 +7,7 @@ const publicFeatureEnabled = (flags = {}, key) => flags?.[key] !== false;
 
 export const defaultCatalogTheme = "#0f766e";
 
-export const buildCatalogLink = (slug) => `${process.env.FRONTEND_APP_URL || "http://127.0.0.1:5173"}/salon/${slug}`;
+export const buildCatalogLink = (slug) => `${process.env.FRONTEND_APP_URL || "http://127.0.0.1:5173"}/cafe/${slug}`;
 
 export const normalizeBeforeAfterGallery = (value) => {
   if (!Array.isArray(value)) return [];
@@ -30,26 +30,26 @@ export const buildWhatsAppLink = (phone, message) => {
   return `https://wa.me/${encodeURIComponent(normalized)}?text=${encodeURIComponent(message || "")}`;
 };
 
-export const ensurePublicBookingEnabled = async (salonId, branchId = null) => {
-  const [salon, branchSetting, globalSetting, anySetting] = await Promise.all([
-    prisma.salon.findUnique({
-      where: { id: salonId },
+export const ensurePublicBookingEnabled = async (cafeId, branchId = null) => {
+  const [cafe, branchSetting, globalSetting, anySetting] = await Promise.all([
+    prisma.cafe.findUnique({
+      where: { id: cafeId },
       select: { featureFlags: true, status: true }
     }),
     branchId
-      ? prisma.appointmentSetting.findFirst({ where: { salonId, branchId } })
+      ? prisma.appointmentSetting.findFirst({ where: { cafeId, branchId } })
       : Promise.resolve(null),
-    prisma.appointmentSetting.findFirst({ where: { salonId, branchId: null } }),
-    prisma.appointmentSetting.findFirst({ where: { salonId } })
+    prisma.appointmentSetting.findFirst({ where: { cafeId, branchId: null } }),
+    prisma.appointmentSetting.findFirst({ where: { cafeId } })
   ]);
 
-  if (!salon || ["SUSPENDED", "EXPIRED"].includes(salon.status)) {
-    const error = new Error("Online booking is unavailable for this salon");
+  if (!cafe || ["SUSPENDED", "EXPIRED"].includes(cafe.status)) {
+    const error = new Error("Online booking is unavailable for this cafe");
     error.status = 403;
     throw error;
   }
-  if (publicFeatureEnabled(salon.featureFlags, "appointments") === false) {
-    const error = new Error("Online booking is disabled for this salon");
+  if (publicFeatureEnabled(cafe.featureFlags, "appointments") === false) {
+    const error = new Error("Online booking is disabled for this cafe");
     error.status = 403;
     throw error;
   }
@@ -59,7 +59,7 @@ export const ensurePublicBookingEnabled = async (salonId, branchId = null) => {
     ? effectiveSetting.onlineBookingEnabled !== false
     : !anySetting || anySetting.onlineBookingEnabled !== false;
   if (!onlineBookingEnabled) {
-    const error = new Error("Online booking is disabled for this salon");
+    const error = new Error("Online booking is disabled for this cafe");
     error.status = 403;
     throw error;
   }
@@ -67,27 +67,27 @@ export const ensurePublicBookingEnabled = async (salonId, branchId = null) => {
   return effectiveSetting || anySetting || { onlineBookingEnabled: true };
 };
 
-export const ensurePublicStoreEnabled = async (salonId) => {
-  const [salon, ecommerceSettings] = await Promise.all([
-    prisma.salon.findUnique({
-      where: { id: salonId },
+export const ensurePublicStoreEnabled = async (cafeId) => {
+  const [cafe, ecommerceSettings] = await Promise.all([
+    prisma.cafe.findUnique({
+      where: { id: cafeId },
       select: { featureFlags: true, status: true }
     }),
-    prisma.ecommerceSetting.findUnique({ where: { salonId } })
+    prisma.ecommerceSetting.findUnique({ where: { cafeId } })
   ]);
 
-  if (!salon || ["SUSPENDED", "EXPIRED"].includes(salon.status)) {
-    const error = new Error("E-commerce store is unavailable for this salon");
+  if (!cafe || ["SUSPENDED", "EXPIRED"].includes(cafe.status)) {
+    const error = new Error("E-commerce store is unavailable for this cafe");
     error.status = 403;
     throw error;
   }
-  if (publicFeatureEnabled(salon.featureFlags, "ecommerce") === false) {
-    const error = new Error("E-commerce store is disabled for this salon");
+  if (publicFeatureEnabled(cafe.featureFlags, "ecommerce") === false) {
+    const error = new Error("E-commerce store is disabled for this cafe");
     error.status = 403;
     throw error;
   }
   if (!ecommerceSettings?.storeEnabled) {
-    const error = new Error("E-commerce store is disabled for this salon");
+    const error = new Error("E-commerce store is disabled for this cafe");
     error.status = 403;
     throw error;
   }
@@ -96,7 +96,7 @@ export const ensurePublicStoreEnabled = async (salonId) => {
 };
 
 export const resolvePublicSalonBySlug = async (slug) => {
-  const directSalon = await prisma.salon.findUnique({
+  const directSalon = await prisma.cafe.findUnique({
     where: { slug },
     select: { id: true }
   });
@@ -104,12 +104,12 @@ export const resolvePublicSalonBySlug = async (slug) => {
     ? null
     : await prisma.catalogSetting.findFirst({
         where: { customSlug: slug },
-        select: { salonId: true }
+        select: { cafeId: true }
       });
-  const salonId = directSalon?.id || customSlugSetting?.salonId || null;
-  const salon = salonId
-    ? await prisma.salon.findUnique({
-        where: { id: salonId },
+  const cafeId = directSalon?.id || customSlugSetting?.cafeId || null;
+  const cafe = cafeId
+    ? await prisma.cafe.findUnique({
+        where: { id: cafeId },
         include: {
           branches: { where: { isActive: true }, orderBy: { createdAt: "asc" } },
           catalogSettings: true,
@@ -117,59 +117,59 @@ export const resolvePublicSalonBySlug = async (slug) => {
         }
       })
     : null;
-  if (!salon) {
-    const error = new Error("Salon not found");
+  if (!cafe) {
+    const error = new Error("Cafe not found");
     error.status = 404;
     throw error;
   }
 
-  const catalogSettings = salon.catalogSettings.find((item) => item.branchId === null) || salon.catalogSettings[0] || null;
-  const featureFlags = salon.featureFlags || {};
+  const catalogSettings = cafe.catalogSettings.find((item) => item.branchId === null) || cafe.catalogSettings[0] || null;
+  const featureFlags = cafe.featureFlags || {};
   const catalogAllowed = publicFeatureEnabled(featureFlags, "publicCatalog") && publicFeatureEnabled(featureFlags, "digitalCatalog");
   if (!catalogAllowed || catalogSettings?.catalogEnabled === false) {
-    const error = new Error("Public catalog is disabled for this salon");
+    const error = new Error("Public catalog is disabled for this cafe");
     error.status = 403;
     throw error;
   }
-  if (["SUSPENDED", "EXPIRED"].includes(salon.status) && !catalogSettings?.allowSuspendedCatalog) {
-    const error = new Error("Public catalog is unavailable for this salon");
+  if (["SUSPENDED", "EXPIRED"].includes(cafe.status) && !catalogSettings?.allowSuspendedCatalog) {
+    const error = new Error("Public catalog is unavailable for this cafe");
     error.status = 403;
     throw error;
   }
 
-  return { salon, catalogSettings, ecommerceSettings: salon.ecommerceSettings[0] || null };
+  return { cafe, catalogSettings, ecommerceSettings: cafe.ecommerceSettings[0] || null };
 };
 
 export const getPublicCatalogData = async (slug) => {
-  const { salon, catalogSettings, ecommerceSettings } = await resolvePublicSalonBySlug(slug);
+  const { cafe, catalogSettings, ecommerceSettings } = await resolvePublicSalonBySlug(slug);
   const appointmentSettings = await prisma.appointmentSetting.findMany({
-    where: { salonId: salon.id },
+    where: { cafeId: cafe.id },
     orderBy: [{ branchId: "asc" }]
   });
   const visibility = {
     services: catalogSettings?.showServices !== false,
     packages: catalogSettings?.showPackages !== false,
     memberships: catalogSettings?.showMemberships !== false,
-    products: catalogSettings?.showProducts !== false && publicFeatureEnabled(salon.featureFlags, "ecommerce") !== false && ecommerceSettings?.storeEnabled === true,
+    products: catalogSettings?.showProducts !== false && publicFeatureEnabled(cafe.featureFlags, "ecommerce") !== false && ecommerceSettings?.storeEnabled === true,
     staff: catalogSettings?.showStaffPortfolio !== false
   };
 
   const [services, packages, memberships, products, offers, staff, banners] = await Promise.all([
     visibility.services
-      ? prisma.service.findMany({ where: { salonId: salon.id, isActive: true, isPublicVisible: true }, include: { branch: true }, orderBy: { createdAt: "desc" } })
+      ? prisma.service.findMany({ where: { cafeId: cafe.id, isActive: true, isPublicVisible: true }, include: { branch: true }, orderBy: { createdAt: "desc" } })
       : [],
     visibility.packages
-      ? prisma.package.findMany({ where: { salonId: salon.id, isActive: true, isPublicVisible: true }, include: { services: { include: { service: true } } }, orderBy: { createdAt: "desc" } })
+      ? prisma.package.findMany({ where: { cafeId: cafe.id, isActive: true, isPublicVisible: true }, include: { services: { include: { service: true } } }, orderBy: { createdAt: "desc" } })
       : [],
     visibility.memberships
-      ? prisma.membershipPlan.findMany({ where: { salonId: salon.id, isActive: true, isPublicVisible: true }, include: { services: { include: { service: true } } }, orderBy: { createdAt: "desc" } })
+      ? prisma.membershipPlan.findMany({ where: { cafeId: cafe.id, isActive: true, isPublicVisible: true }, include: { services: { include: { service: true } } }, orderBy: { createdAt: "desc" } })
       : [],
     visibility.products
-      ? prisma.product.findMany({ where: { salonId: salon.id, isActive: true, isOnlineVisible: true }, include: { category: true, branch: true }, orderBy: { createdAt: "desc" } })
+      ? prisma.product.findMany({ where: { cafeId: cafe.id, isActive: true, isOnlineVisible: true }, include: { category: true, branch: true }, orderBy: { createdAt: "desc" } })
       : [],
     prisma.catalogOffer.findMany({
       where: {
-        salonId: salon.id,
+        cafeId: cafe.id,
         isActive: true,
         OR: [{ startsAt: null }, { startsAt: { lte: new Date() } }],
         AND: [{ OR: [{ endsAt: null }, { endsAt: { gte: new Date() } }] }]
@@ -177,17 +177,17 @@ export const getPublicCatalogData = async (slug) => {
       orderBy: { createdAt: "desc" }
     }),
     visibility.staff
-      ? prisma.userSalon.findMany({
-          where: { salonId: salon.id, showInCatalog: true, isArchived: false, user: { isActive: true } },
+      ? prisma.userCafe.findMany({
+          where: { cafeId: cafe.id, showInCatalog: true, isArchived: false, user: { isActive: true } },
           include: { user: true, branch: true, serviceAssignments: { include: { service: true } } },
           orderBy: { id: "desc" }
         })
       : [],
-    prisma.catalogBanner.findMany({ where: { salonId: salon.id, isActive: true }, orderBy: [{ sortOrder: "asc" }, { createdAt: "desc" }] })
+    prisma.catalogBanner.findMany({ where: { cafeId: cafe.id, isActive: true }, orderBy: [{ sortOrder: "asc" }, { createdAt: "desc" }] })
   ]);
 
   return {
-    salon,
+    cafe,
     settings: {
       ...catalogSettings,
       beforeAfterGallery: normalizeBeforeAfterGallery(catalogSettings?.beforeAfterGallery)
@@ -200,24 +200,24 @@ export const getPublicCatalogData = async (slug) => {
     offers,
     staff,
     banners,
-    publicLink: buildCatalogLink(catalogSettings?.customSlug || salon.slug),
+    publicLink: buildCatalogLink(catalogSettings?.customSlug || cafe.slug),
     bookingEnabled: Boolean(
-      publicFeatureEnabled(salon.featureFlags, "appointments") !== false &&
+      publicFeatureEnabled(cafe.featureFlags, "appointments") !== false &&
       (
         !appointmentSettings.length ||
         appointmentSettings.some((item) => item.onlineBookingEnabled !== false)
       )
     ),
-    storeEnabled: Boolean(publicFeatureEnabled(salon.featureFlags, "ecommerce") !== false && ecommerceSettings?.storeEnabled)
+    storeEnabled: Boolean(publicFeatureEnabled(cafe.featureFlags, "ecommerce") !== false && ecommerceSettings?.storeEnabled)
   };
 };
 
 export const trackCatalogEvent = async ({ slug, body }) => {
   try {
-    const { salon } = await resolvePublicSalonBySlug(slug);
+    const { cafe } = await resolvePublicSalonBySlug(slug);
     return await prisma.catalogAnalyticsEvent.create({
       data: {
-        salonId: salon.id,
+        cafeId: cafe.id,
         branchId: body.branchId || null,
         eventType: body.eventType,
         slug,
@@ -233,13 +233,13 @@ export const trackCatalogEvent = async ({ slug, body }) => {
 };
 
 export const createPublicAppointment = async ({ slug, body }) => {
-  const { salon } = await resolvePublicSalonBySlug(slug);
-  await ensureScopedBranch(salon.id, body.branchId);
-  await ensurePublicBookingEnabled(salon.id, body.branchId);
+  const { cafe } = await resolvePublicSalonBySlug(slug);
+  await ensureScopedBranch(cafe.id, body.branchId);
+  await ensurePublicBookingEnabled(cafe.id, body.branchId);
 
   let customer = await prisma.customer.findFirst({
     where: {
-      salonId: salon.id,
+      cafeId: cafe.id,
       OR: [
         { phone: body.customerPhone },
         ...(body.customerEmail ? [{ email: body.customerEmail }] : [])
@@ -251,7 +251,7 @@ export const createPublicAppointment = async ({ slug, body }) => {
     if (!customer) {
       customer = await tx.customer.create({
         data: {
-          salonId: salon.id,
+          cafeId: cafe.id,
           name: body.customerName,
           phone: body.customerPhone,
           email: body.customerEmail || null,
@@ -263,13 +263,13 @@ export const createPublicAppointment = async ({ slug, body }) => {
     const branchId = body.branchId;
     const assignedStaffIds = new Set();
     for (const item of body.items) {
-      await ensureScopedService(salon.id, item.serviceId);
+      await ensureScopedService(cafe.id, item.serviceId);
       for (const staffId of item.staffUserIds) {
-        await ensureScopedStaffMembership(salon.id, staffId);
+        await ensureScopedStaffMembership(cafe.id, staffId);
         assignedStaffIds.add(staffId);
       }
       await checkStaffAvailability({
-        salonId: salon.id,
+        cafeId: cafe.id,
         branchId,
         staffMembershipIds: item.staffUserIds,
         startAt: item.startAt,
@@ -279,7 +279,7 @@ export const createPublicAppointment = async ({ slug, body }) => {
 
     const appointment = await tx.appointment.create({
       data: {
-        salonId: salon.id,
+        cafeId: cafe.id,
         branchId,
         customerId: customer.id,
         primaryStaffUserId: body.primaryStaffUserId || [...assignedStaffIds][0] || null,
@@ -299,7 +299,7 @@ export const createPublicAppointment = async ({ slug, body }) => {
             endAt: new Date(item.endAt),
             notes: item.notes || null,
             assignedStaff: {
-              create: item.staffUserIds.map((staffId) => ({ userSalonId: staffId }))
+              create: item.staffUserIds.map((staffId) => ({ userCafeId: staffId }))
             }
           }))
         }
@@ -307,7 +307,7 @@ export const createPublicAppointment = async ({ slug, body }) => {
       include: {
         customer: true,
         branch: true,
-        items: { include: { service: true, assignedStaff: { include: { userSalon: { include: { user: true } } } } } }
+        items: { include: { service: true, assignedStaff: { include: { userCafe: { include: { user: true } } } } } }
       }
     });
 
@@ -321,7 +321,7 @@ export const createPublicAppointment = async ({ slug, body }) => {
     await logCustomerTimeline(tx, customer.id, "APPOINTMENT", "Public booking created", appointment.title || "Online Booking", appointment.id);
     await tx.customerNotification.create({
       data: {
-        salonId: salon.id,
+        cafeId: cafe.id,
         customerId: customer.id,
         title: "Booking request created",
         message: `Your appointment for ${new Date(body.startAt).toLocaleString()} has been created.`,
@@ -335,9 +335,9 @@ export const createPublicAppointment = async ({ slug, body }) => {
   return created;
 };
 
-export const validateCartAgainstStock = async (salonId, items) => {
+export const validateCartAgainstStock = async (cafeId, items) => {
   const products = await prisma.product.findMany({
-    where: { salonId, id: { in: items.map((item) => item.productId) }, isActive: true, isOnlineVisible: true }
+    where: { cafeId, id: { in: items.map((item) => item.productId) }, isActive: true, isOnlineVisible: true }
   });
   const productMap = new Map(products.map((product) => [product.id, product]));
   for (const item of items) {
@@ -356,20 +356,20 @@ export const validateCartAgainstStock = async (salonId, items) => {
   return products;
 };
 
-export const createOnlineOrder = async ({ salonId, body, actorName = "PUBLIC_STORE", source = "PUBLIC_STORE" }) => {
+export const createOnlineOrder = async ({ cafeId, body, actorName = "PUBLIC_STORE", source = "PUBLIC_STORE" }) => {
   const branchId = normalizeBranchId(body.branchId);
-  if (branchId) await ensureScopedBranch(salonId, branchId);
-  const products = await validateCartAgainstStock(salonId, body.items);
+  if (branchId) await ensureScopedBranch(cafeId, branchId);
+  const products = await validateCartAgainstStock(cafeId, body.items);
   const productMap = new Map(products.map((product) => [product.id, product]));
 
   return prisma.$transaction(async (tx) => {
     let customer = null;
     if (body.customerId) {
-      customer = await ensureScopedCustomer(salonId, body.customerId);
+      customer = await ensureScopedCustomer(cafeId, body.customerId);
     } else {
       customer = await tx.customer.findFirst({
         where: {
-          salonId,
+          cafeId,
           OR: [
             { phone: body.customerPhone },
             ...(body.customerEmail ? [{ email: body.customerEmail }] : [])
@@ -379,7 +379,7 @@ export const createOnlineOrder = async ({ salonId, body, actorName = "PUBLIC_STO
       if (!customer) {
         customer = await tx.customer.create({
           data: {
-            salonId,
+            cafeId,
             name: body.customerName,
             phone: body.customerPhone,
             email: body.customerEmail || null,
@@ -389,7 +389,7 @@ export const createOnlineOrder = async ({ salonId, body, actorName = "PUBLIC_STO
       }
     }
 
-    const count = await tx.onlineOrder.count({ where: { salonId } });
+    const count = await tx.onlineOrder.count({ where: { cafeId } });
     const random = crypto.randomBytes(2).toString("hex").toUpperCase();
     const orderNumber = `ORD-${String(count + 1).padStart(5, "0")}-${random}`;
     const subtotal = body.items.reduce((sum, item) => {
@@ -400,7 +400,7 @@ export const createOnlineOrder = async ({ salonId, body, actorName = "PUBLIC_STO
 
     const order = await tx.onlineOrder.create({
       data: {
-        salonId,
+        cafeId,
         customerId: customer.id,
         branchId,
         orderNumber,
@@ -445,7 +445,7 @@ export const createOnlineOrder = async ({ salonId, body, actorName = "PUBLIC_STO
 
     for (const item of order.items) {
       await createStockMovement(tx, {
-        salonId,
+        cafeId,
         branchId: branchId || productMap.get(item.productId)?.branchId || null,
         productId: item.productId,
         quantity: -Number(item.qty),
@@ -460,7 +460,7 @@ export const createOnlineOrder = async ({ salonId, body, actorName = "PUBLIC_STO
     await logCustomerTimeline(tx, customer.id, "ORDER", "Online order placed", order.orderNumber, order.id);
     await tx.customerNotification.create({
       data: {
-        salonId,
+        cafeId,
         customerId: customer.id,
         title: "Order placed",
         message: `Your order ${order.orderNumber} was placed successfully.`,
@@ -485,7 +485,7 @@ export const reverseOrderStock = async (tx, order, actorName, note) => {
   const items = order.items || await tx.onlineOrderItem.findMany({ where: { orderId: order.id } });
   for (const item of items) {
     await createStockMovement(tx, {
-      salonId: order.salonId,
+      cafeId: order.cafeId,
       branchId: order.branchId || null,
       productId: item.productId,
       quantity: Number(item.qty),
@@ -507,10 +507,10 @@ export const reverseOrderStock = async (tx, order, actorName, note) => {
   });
 };
 
-export const convertOrderToInvoice = async ({ salonId, orderId, actorUser }) => {
+export const convertOrderToInvoice = async ({ cafeId, orderId, actorUser }) => {
   return prisma.$transaction(async (tx) => {
     const order = await tx.onlineOrder.findFirst({
-      where: { id: orderId, salonId },
+      where: { id: orderId, cafeId },
       include: { items: true, customer: true }
     });
     if (!order) {
@@ -522,10 +522,10 @@ export const convertOrderToInvoice = async ({ salonId, orderId, actorUser }) => 
       return tx.invoice.findUnique({ where: { id: order.invoiceId }, include: { items: true, payments: true, customer: true, branch: true } });
     }
 
-    const invoiceNumber = await createInvoiceNumber(tx, salonId, order.branchId || null);
+    const invoiceNumber = await createInvoiceNumber(tx, cafeId, order.branchId || null);
     const invoice = await tx.invoice.create({
       data: {
-        salonId,
+        cafeId,
         branchId: order.branchId || null,
         customerId: order.customerId,
         invoiceNumber,
@@ -575,7 +575,7 @@ export const convertOrderToInvoice = async ({ salonId, orderId, actorUser }) => 
 
 const templateFallbacks = {
   customer_name: "Customer",
-  salon_name: "Styluxe Unisex Salon Alwal",
+  salon_name: "Styluxe Unisex Cafe Alwal",
   appointment_date_time: "your scheduled time",
   invoice_amount: "0.00",
   membership_expiry: "soon",
@@ -592,19 +592,19 @@ export const renderTemplateText = (content, variables) =>
     return value == null || value === "" ? templateFallbacks[key] ?? "" : String(value);
   });
 
-export const resolveTemplateContext = async (salonId, context = {}) => {
-  const [salon, salonSetting, customer, appointment, invoice, order, membership, pack] = await Promise.all([
-    prisma.salon.findUnique({ where: { id: salonId } }),
-    prisma.salonSetting.findFirst({ where: { salonId, branchId: null } }),
-    context.customerId ? prisma.customer.findFirst({ where: { id: context.customerId, salonId } }) : null,
-    context.appointmentId ? prisma.appointment.findFirst({ where: { id: context.appointmentId, salonId }, include: { customer: true, branch: true } }) : null,
-    context.invoiceId ? prisma.invoice.findFirst({ where: { id: context.invoiceId, salonId }, include: { customer: true, branch: true, appointment: true } }) : null,
-    context.orderId ? prisma.onlineOrder.findFirst({ where: { id: context.orderId, salonId }, include: { customer: true, branch: true } }) : null,
-    context.customerMembershipId ? prisma.customerMembership.findFirst({ where: { id: context.customerMembershipId, salonId }, include: { membershipPlan: true, customer: true } }) : null,
-    context.customerPackageId ? prisma.customerPackage.findFirst({ where: { id: context.customerPackageId, salonId }, include: { package: true, customer: true } }) : null
+export const resolveTemplateContext = async (cafeId, context = {}) => {
+  const [cafe, cafeSetting, customer, appointment, invoice, order, membership, pack] = await Promise.all([
+    prisma.cafe.findUnique({ where: { id: cafeId } }),
+    prisma.cafeSetting.findFirst({ where: { cafeId, branchId: null } }),
+    context.customerId ? prisma.customer.findFirst({ where: { id: context.customerId, cafeId } }) : null,
+    context.appointmentId ? prisma.appointment.findFirst({ where: { id: context.appointmentId, cafeId }, include: { customer: true, branch: true } }) : null,
+    context.invoiceId ? prisma.invoice.findFirst({ where: { id: context.invoiceId, cafeId }, include: { customer: true, branch: true, appointment: true } }) : null,
+    context.orderId ? prisma.onlineOrder.findFirst({ where: { id: context.orderId, cafeId }, include: { customer: true, branch: true } }) : null,
+    context.customerMembershipId ? prisma.customerMembership.findFirst({ where: { id: context.customerMembershipId, cafeId }, include: { membershipPlan: true, customer: true } }) : null,
+    context.customerPackageId ? prisma.customerPackage.findFirst({ where: { id: context.customerPackageId, cafeId }, include: { package: true, customer: true } }) : null
   ]);
 
-  const salonTimezone = salonSetting?.advancedSettings?.genericSettings?.timezone || "Asia/Kolkata";
+  const salonTimezone = cafeSetting?.advancedSettings?.genericSettings?.timezone || "Asia/Kolkata";
   const formatInTimezone = (date, options) => {
     try {
       return new Date(date).toLocaleString("en-IN", { timeZone: salonTimezone, ...options });
@@ -615,9 +615,9 @@ export const resolveTemplateContext = async (salonId, context = {}) => {
 
   const resolvedCustomer = customer || appointment?.customer || invoice?.customer || order?.customer || membership?.customer || pack?.customer || null;
   const resolvedBranch = invoice?.branch || appointment?.branch || order?.branch || null;
-  const resolvedSalonName = resolvedBranch?.name || salon?.name || "Styluxe Unisex Salon";
+  const resolvedSalonName = resolvedBranch?.name || cafe?.name || "Styluxe Unisex Cafe";
 
-  const currencyCode = salon?.currency || salonSetting?.advancedSettings?.genericSettings?.currency || "INR";
+  const currencyCode = cafe?.currency || cafeSetting?.advancedSettings?.genericSettings?.currency || "INR";
   const CURRENCY_SYMBOLS = { INR: "₹", PKR: "Rs.", USD: "$", EUR: "€", GBP: "£", AED: "AED ", SAR: "SAR " };
   const currencySymbol = CURRENCY_SYMBOLS[currencyCode.toUpperCase()] || `${currencyCode} `;
 
@@ -635,7 +635,7 @@ export const resolveTemplateContext = async (salonId, context = {}) => {
     package_balance: pack?.remainingSessions != null ? String(pack.remainingSessions) : (context.package_balance != null ? String(context.package_balance) : (context.packageBalance != null ? String(context.packageBalance) : "0")),
     order_number: order?.orderNumber || context.order_number || context.orderNumber || "N/A",
     order_amount: order ? Number(order.total || 0).toFixed(2) : (context.order_amount != null ? String(context.order_amount) : (context.orderAmount != null ? String(context.orderAmount) : "0.00")),
-    catalog_link: salon ? buildCatalogLink(salon.slug) : "",
+    catalog_link: cafe ? buildCatalogLink(cafe.slug) : "",
     payment_link: invoice?.paymentLinkToken ? `${process.env.FRONTEND_APP_URL || "http://127.0.0.1:5173"}/pay/${invoice.paymentLinkToken}` : "",
     feedback_link: context.feedback_link || (appointment?.id ? `${process.env.FRONTEND_APP_URL || "http://127.0.0.1:5173"}/feedback?appointmentId=${appointment.id}` : (invoice?.id ? `${process.env.FRONTEND_APP_URL || "http://127.0.0.1:5173"}/feedback?invoiceId=${invoice.id}` : "")),
     invoice_link: context.invoice_link || (invoice?.id ? `${process.env.FRONTEND_APP_URL || "http://127.0.0.1:5173"}/invoice/${invoice.id}` : (order?.invoiceId ? `${process.env.FRONTEND_APP_URL || "http://127.0.0.1:5173"}/invoice/${order.invoiceId}` : "")),
@@ -656,7 +656,7 @@ export const resolveTemplateContext = async (salonId, context = {}) => {
     ),
     customerName: resolved.customer_name,
     customerPhone: resolved.customer_phone,
-    salonName: resolved.salon_name,
+    cafeName: resolved.salon_name,
     appointmentDateTime: resolved.appointment_date_time,
     invoiceAmount: resolved.invoice_amount,
     membershipExpiry: resolved.membership_expiry,
@@ -677,10 +677,10 @@ export const resolveTemplateContext = async (salonId, context = {}) => {
   };
 };
 
-export const getCampaignAudience = async (salonId, audienceFilter, audienceMeta = {}) => {
+export const getCampaignAudience = async (cafeId, audienceFilter, audienceMeta = {}) => {
   const now = new Date();
   const ninetyDaysAgo = new Date(now.getTime() - 90 * 24 * 60 * 60 * 1000);
-  const where = { salonId };
+  const where = { cafeId };
 
   if (audienceFilter === "BIRTHDAY_CUSTOMERS") {
     return prisma.customer.findMany({ where, orderBy: { createdAt: "desc" } }).then((rows) => rows.filter((row) => row.dateOfBirth && new Date(row.dateOfBirth).getMonth() === now.getMonth()));

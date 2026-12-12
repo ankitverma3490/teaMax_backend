@@ -93,24 +93,24 @@ export const refreshCustomerInsights = async (tx, customerId) => {
   });
 };
 
-export const getSalonSetting = async (tx, salonId, branchId = null) => {
+export const getSalonSetting = async (tx, cafeId, branchId = null) => {
   const normalizedBranchId = normalizeBranchId(branchId);
   return (
-    await tx.salonSetting.findFirst({
-      where: { salonId, branchId: normalizedBranchId }
+    await tx.cafeSetting.findFirst({
+      where: { cafeId, branchId: normalizedBranchId }
     })
   ) || (
-    await tx.salonSetting.findFirst({
-      where: { salonId, branchId: null }
+    await tx.cafeSetting.findFirst({
+      where: { cafeId, branchId: null }
     })
   );
 };
 
-export const getBranchStockBalance = async (tx, salonId, productId, branchId) => {
+export const getBranchStockBalance = async (tx, cafeId, productId, branchId) => {
   const normalizedBranchId = normalizeBranchId(branchId);
   if (!normalizedBranchId) return null;
   const latestMovement = await tx.stockMovement.findFirst({
-    where: { salonId, productId, branchId: normalizedBranchId },
+    where: { cafeId, productId, branchId: normalizedBranchId },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }]
   });
   if (latestMovement) {
@@ -118,7 +118,7 @@ export const getBranchStockBalance = async (tx, salonId, productId, branchId) =>
   }
 
   const product = await tx.product.findFirst({
-    where: { id: productId, salonId }
+    where: { id: productId, cafeId }
   });
   if (!product) return 0;
   return normalizeBranchId(product.branchId) === normalizedBranchId ? toAmount(product.currentStock) : 0;
@@ -130,7 +130,7 @@ export const attachBranchStock = async (tx, rows, branchId) => {
 
   const ids = rows.map((row) => row.id);
   const movements = await tx.stockMovement.findMany({
-    where: { salonId: rows[0].salonId, branchId: normalizedBranchId, productId: { in: ids } },
+    where: { cafeId: rows[0].cafeId, branchId: normalizedBranchId, productId: { in: ids } },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }]
   });
   const balanceMap = new Map();
@@ -149,7 +149,7 @@ export const attachBranchStock = async (tx, rows, branchId) => {
 };
 
 export const createStockMovement = async (tx, {
-  salonId,
+  cafeId,
   branchId = null,
   productId,
   quantity,
@@ -161,7 +161,7 @@ export const createStockMovement = async (tx, {
   allowNegativeStock = false
 }) => {
   const product = await tx.product.findFirst({
-    where: { id: productId, salonId }
+    where: { id: productId, cafeId }
   });
   if (!product) {
     const error = new Error("Product not found");
@@ -175,7 +175,7 @@ export const createStockMovement = async (tx, {
   const negativeAllowed = allowNegativeStock || product.allowNegativeStock;
   const effectiveBranchId = normalizeBranchId(branchId || product.branchId);
   const branchStockBefore = effectiveBranchId
-    ? await getBranchStockBalance(tx, salonId, product.id, effectiveBranchId)
+    ? await getBranchStockBalance(tx, cafeId, product.id, effectiveBranchId)
     : currentStock;
   const branchStockAfter = branchStockBefore + delta;
 
@@ -192,7 +192,7 @@ export const createStockMovement = async (tx, {
 
   return tx.stockMovement.create({
     data: {
-      salonId,
+      cafeId,
       branchId: effectiveBranchId,
       productId: product.id,
       createdByUserId,
@@ -207,9 +207,9 @@ export const createStockMovement = async (tx, {
   });
 };
 
-export const ensureScopedBranch = async (salonId, branchId) => {
+export const ensureScopedBranch = async (cafeId, branchId) => {
   if (!branchId) return null;
-  const branch = await prisma.branch.findFirst({ where: { id: branchId, salonId, isActive: true } });
+  const branch = await prisma.branch.findFirst({ where: { id: branchId, cafeId, isActive: true } });
   if (!branch) {
     const error = new Error("Branch not found");
     error.status = 400;
@@ -218,8 +218,8 @@ export const ensureScopedBranch = async (salonId, branchId) => {
   return branch;
 };
 
-export const ensureScopedCustomer = async (salonId, customerId) => {
-  const customer = await prisma.customer.findFirst({ where: { id: customerId, salonId } });
+export const ensureScopedCustomer = async (cafeId, customerId) => {
+  const customer = await prisma.customer.findFirst({ where: { id: customerId, cafeId } });
   if (!customer) {
     const error = new Error("Customer not found");
     error.status = 404;
@@ -228,10 +228,10 @@ export const ensureScopedCustomer = async (salonId, customerId) => {
   return customer;
 };
 
-export const ensureScopedStaffMembership = async (salonId, membershipId) => {
+export const ensureScopedStaffMembership = async (cafeId, membershipId) => {
   if (!membershipId) return null;
-  const membership = await prisma.userSalon.findFirst({
-    where: { id: membershipId, salonId, isArchived: false, user: { isActive: true } },
+  const membership = await prisma.userCafe.findFirst({
+    where: { id: membershipId, cafeId, isArchived: false, user: { isActive: true } },
     include: {
       user: true,
       serviceAssignments: true,
@@ -247,9 +247,9 @@ export const ensureScopedStaffMembership = async (salonId, membershipId) => {
   return membership;
 };
 
-export const ensureScopedService = async (salonId, serviceId) => {
+export const ensureScopedService = async (cafeId, serviceId) => {
   const service = await prisma.service.findFirst({
-    where: { id: serviceId, salonId, isActive: true }
+    where: { id: serviceId, cafeId, isActive: true }
   });
   if (!service) {
     const error = new Error("Service not found");
@@ -293,7 +293,7 @@ export const getOffsetMinutesByCurrency = (currency) => {
 };
 
 export const checkStaffAvailability = async ({
-  salonId,
+  cafeId,
   branchId,
   staffMembershipIds,
   startAt,
@@ -303,10 +303,10 @@ export const checkStaffAvailability = async ({
   const start = new Date(startAt);
   const end = new Date(endAt);
 
-  const salonSetting = await getSalonSetting(prisma, salonId, branchId);
-  // Prefer the salon's explicit IANA timezone over the currency-derived offset.
+  const cafeSetting = await getSalonSetting(prisma, cafeId, branchId);
+  // Prefer the cafe's explicit IANA timezone over the currency-derived offset.
   // Falls back to currency mapping only when timezone is not configured.
-  const salonTimezone = salonSetting?.advancedSettings?.genericSettings?.timezone;
+  const salonTimezone = cafeSetting?.advancedSettings?.genericSettings?.timezone;
   let offsetMinutes = 0;
   if (salonTimezone) {
     try {
@@ -316,11 +316,11 @@ export const checkStaffAvailability = async ({
       offsetMinutes = Math.round((localDate.getTime() - sample.getTime()) / 60000);
     } catch (e) {
       // Fallback to currency-based offset if timezone is invalid
-      const currency = salonSetting?.advancedSettings?.genericSettings?.currency || "INR";
+      const currency = cafeSetting?.advancedSettings?.genericSettings?.currency || "INR";
       offsetMinutes = getOffsetMinutesByCurrency(currency);
     }
   } else {
-    const currency = salonSetting?.advancedSettings?.genericSettings?.currency || "INR";
+    const currency = cafeSetting?.advancedSettings?.genericSettings?.currency || "INR";
     offsetMinutes = getOffsetMinutesByCurrency(currency);
   }
 
@@ -337,14 +337,14 @@ export const checkStaffAvailability = async ({
   const endMinutes = localEnd.getUTCHours() * 60 + localEnd.getUTCMinutes();
 
   for (const membershipId of staffMembershipIds) {
-    const membership = await ensureScopedStaffMembership(salonId, membershipId);
+    const membership = await ensureScopedStaffMembership(cafeId, membershipId);
     if (branchId && membership.branchId && membership.branchId !== branchId) {
       const error = new Error(`${membership.user.name} belongs to another branch`);
       error.status = 400;
       throw error;
     }
 
-    const rosterRows = salonSetting?.advancedSettings?.rosterManagement?.rows;
+    const rosterRows = cafeSetting?.advancedSettings?.rosterManagement?.rows;
     const rosterRow = Array.isArray(rosterRows) ? rosterRows.find(r => r.id === membershipId) : null;
 
     if (rosterRow) {
@@ -392,10 +392,10 @@ export const checkStaffAvailability = async ({
 
     const conflicting = await prisma.appointment.findFirst({
       where: {
-        salonId,
+        cafeId,
         status: { in: ["PENDING", "CONFIRMED", "CHECKED_IN", "IN_PROGRESS"] },
         NOT: appointmentIdToExclude ? { id: appointmentIdToExclude } : undefined,
-        items: { some: { assignedStaff: { some: { userSalonId: membershipId } } } },
+        items: { some: { assignedStaff: { some: { userCafeId: membershipId } } } },
         startAt: { lt: end },
         endAt: { gt: start }
       }
@@ -414,7 +414,7 @@ export const buildCsv = (header, rows) =>
     .join("\n");
 
 export const isOwnScopedStaff = (req, moduleKey) =>
-  req.user?.salonRole === "STAFF" && !((req.user?.permissions?.[moduleKey] || []).includes("manage_all"));
+  req.user?.cafeRole === "STAFF" && !((req.user?.permissions?.[moduleKey] || []).includes("manage_all"));
 
 export const appendTotalRow = (rows, labelColumn, labelValue, numericColumns, preserveNulls = false) => {
   if (!rows || rows.length === 0) return rows;

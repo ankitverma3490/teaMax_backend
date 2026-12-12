@@ -94,11 +94,11 @@ async function main() {
     "CatalogOffer",
     "CatalogBanner",
     "CatalogSetting",
-    "SalonSetting",
+    "CafeSetting",
     "LoyaltyRule",
     "PasswordSetupToken",
     "DemoLead",
-    "UserSalon",
+    "UserCafe",
     "User",
     "CustomRole",
     "Branch"
@@ -110,17 +110,17 @@ async function main() {
 
   console.log("\n=== ALL DUMMY DATA, BRANCHES, AND OLD USERS CLEARED ===");
 
-  // 1. Ensure Salon "Skillify" exists and is active
-  let salon = await prisma.salon.findFirst({
+  // 1. Ensure Cafe "Skillify" exists and is active
+  let cafe = await prisma.cafe.findFirst({
     where: { OR: [{ slug: "skillify" }, { name: "Skillify" }] }
   });
 
-  if (!salon) {
-    salon = await prisma.salon.create({
+  if (!cafe) {
+    cafe = await prisma.cafe.create({
       data: {
         name: "Skillify",
         slug: "skillify",
-        businessType: "Salon",
+        businessType: "Cafe",
         currency: "INR",
         taxRate: 18,
         status: "ACTIVE",
@@ -143,10 +143,10 @@ async function main() {
         }
       }
     });
-    console.log("Created Salon Skillify:", salon.id);
+    console.log("Created Cafe Skillify:", cafe.id);
   } else {
-    salon = await prisma.salon.update({
-      where: { id: salon.id },
+    cafe = await prisma.cafe.update({
+      where: { id: cafe.id },
       data: {
         name: "Skillify",
         slug: "skillify",
@@ -170,7 +170,7 @@ async function main() {
         }
       }
     });
-    console.log("Updated Salon Skillify:", salon.id);
+    console.log("Updated Cafe Skillify:", cafe.id);
   }
 
   // 2. Ensure an active plan and subscription exist with high limits
@@ -208,13 +208,13 @@ async function main() {
   }
 
   let sub = await prisma.subscription.findFirst({
-    where: { salonId: salon.id }
+    where: { cafeId: cafe.id }
   });
 
   if (!sub) {
     sub = await prisma.subscription.create({
       data: {
-        salonId: salon.id,
+        cafeId: cafe.id,
         planId: plan.id,
         status: "ACTIVE",
         paymentStatus: "PAID",
@@ -235,7 +235,7 @@ async function main() {
     console.log("Updated Subscription:", sub.id);
   }
 
-  // 3. Create the Super Admin / Salon Owner user (NO BRANCH)
+  // 3. Create the Super Admin / Cafe Owner user (NO BRANCH)
   const adminEmail = "vipin@ashokagroup.org";
   const adminPasswordRaw = "9000442442";
   const passwordHash = await bcrypt.hash(adminPasswordRaw, 10);
@@ -244,7 +244,7 @@ async function main() {
     data: {
       email: adminEmail,
       name: "Vipin",
-      systemRole: "SALON_USER",
+      systemRole: "CAFE_USER",
       passwordHash,
       isActive: true,
       passwordSetupRequired: false,
@@ -254,11 +254,11 @@ async function main() {
 
   console.log("Created Super Admin User:", adminUser.id, adminUser.email);
 
-  const adminUserSalon = await prisma.userSalon.create({
+  const adminUserSalon = await prisma.userCafe.create({
     data: {
       userId: adminUser.id,
-      salonId: salon.id,
-      salonRole: "SALON_OWNER",
+      cafeId: cafe.id,
+      cafeRole: "CAFE_OWNER",
       roleTitle: "Super Admin",
       branchId: null,
       customRoleId: null,
@@ -268,12 +268,12 @@ async function main() {
     }
   });
 
-  console.log("Connected User to Salon Skillify as SALON_OWNER (branchId: null):", adminUserSalon.id);
+  console.log("Connected User to Cafe Skillify as CAFE_OWNER (branchId: null):", adminUserSalon.id);
 
   // 4. Create default CustomRoles: Manager & Senior Stylist
   const managerRole = await prisma.customRole.create({
     data: {
-      salonId: salon.id,
+      cafeId: cafe.id,
       name: "Manager",
       description: "Default operational manager with permissions for POS, appointments, inventory, staff, and reports",
       permissions: defaultManagerPermissions,
@@ -284,9 +284,9 @@ async function main() {
 
   const stylistRole = await prisma.customRole.create({
     data: {
-      salonId: salon.id,
+      cafeId: cafe.id,
       name: "Senior Stylist",
-      description: "Default staff role for salon stylists with appointments, services, and attendance access",
+      description: "Default staff role for cafe stylists with appointments, services, and attendance access",
       permissions: {
         dashboard: ["view"],
         appointments: ["view", "create", "edit"],
@@ -314,7 +314,7 @@ async function main() {
     data: {
       email: managerEmail,
       name: "Das",
-      systemRole: "SALON_USER",
+      systemRole: "CAFE_USER",
       passwordHash: managerPasswordHash,
       isActive: true,
       passwordSetupRequired: false,
@@ -322,11 +322,11 @@ async function main() {
     }
   });
 
-  const managerMembership = await prisma.userSalon.create({
+  const managerMembership = await prisma.userCafe.create({
     data: {
       userId: managerUser.id,
-      salonId: salon.id,
-      salonRole: "MANAGER",
+      cafeId: cafe.id,
+      cafeRole: "MANAGER",
       roleTitle: "Manager",
       branchId: null,
       customRoleId: managerRole.id,

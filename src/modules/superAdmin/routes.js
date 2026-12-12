@@ -61,16 +61,16 @@ superAdminRouter.get("/dashboard", asyncHandler(async (req, res) => {
     start.setHours(0, 0, 0, 0);
   }
 
-  const [totalSalons, activeSalons, trialSalons, expiredSalons, suspendedSalons, demoLeadsCount, plans, subscriptions, recentSalons, recentPayments, supportTicketsCount] = await Promise.all([
-    prisma.salon.count(),
-    prisma.salon.count({ where: { status: "ACTIVE" } }),
-    prisma.salon.count({ where: { status: "TRIAL" } }),
-    prisma.salon.count({ where: { status: "EXPIRED" } }),
-    prisma.salon.count({ where: { status: "SUSPENDED" } }),
+  const [totalCafes, activeCafes, trialCafes, expiredSalons, suspendedCafes, demoLeadsCount, plans, subscriptions, recentCafes, recentPayments, supportTicketsCount] = await Promise.all([
+    prisma.cafe.count(),
+    prisma.cafe.count({ where: { status: "ACTIVE" } }),
+    prisma.cafe.count({ where: { status: "TRIAL" } }),
+    prisma.cafe.count({ where: { status: "EXPIRED" } }),
+    prisma.cafe.count({ where: { status: "SUSPENDED" } }),
     prisma.demoLead.count(),
     prisma.plan.findMany(),
-    prisma.subscription.findMany({ include: { plan: true, salon: true } }),
-    prisma.salon.findMany({ take: 5, orderBy: { createdAt: "desc" } }),
+    prisma.subscription.findMany({ include: { plan: true, cafe: true } }),
+    prisma.cafe.findMany({ take: 5, orderBy: { createdAt: "desc" } }),
     prisma.payment.findMany({ where: { createdAt: { gte: start } }, take: 5, orderBy: { createdAt: "desc" } }),
     prisma.supportTicket.count()
   ]);
@@ -89,11 +89,11 @@ superAdminRouter.get("/dashboard", asyncHandler(async (req, res) => {
   const expiredSubscriptionsSummary = subscriptions.filter((sub) => sub.status === "EXPIRED").length;
 
   res.json({
-    totalSalons,
-    activeSalons,
-    trialSalons,
+    totalCafes,
+    activeCafes,
+    trialCafes,
     expiredSalons,
-    suspendedSalons,
+    suspendedCafes,
     demoLeadsCount,
     plansCount: plans.length,
     totalSubscriptionRevenue,
@@ -101,17 +101,17 @@ superAdminRouter.get("/dashboard", asyncHandler(async (req, res) => {
     supportTicketsCount,
     activePlansSummary,
     expiredSubscriptionsSummary,
-    recentSalons,
+    recentCafes,
     recentPayments,
     period
   });
 }));
 
-superAdminRouter.post("/salons", validate(schemas.salon), asyncHandler(async (req, res) => {
+superAdminRouter.post("/cafes", validate(schemas.cafe), asyncHandler(async (req, res) => {
   const { ownerName, ownerEmail, ownerPassword, featureFlags, trialStartsAt, trialEndsAt, taxRate, ...salonData } = req.body;
 
-  const salon = await prisma.$transaction(async (tx) => {
-    const createdSalon = await tx.salon.create({
+  const cafe = await prisma.$transaction(async (tx) => {
+    const createdSalon = await tx.cafe.create({
       data: {
         ...salonData,
         taxRate: taxRate != null ? toAmount(taxRate) : null,
@@ -127,15 +127,15 @@ superAdminRouter.post("/salons", validate(schemas.salon), asyncHandler(async (re
           name: ownerName,
           email: ownerEmail,
           passwordHash: await bcrypt.hash(ownerPassword, 10),
-          systemRole: "SALON_USER"
+          systemRole: "CAFE_USER"
         }
       });
 
-      await tx.userSalon.create({
+      await tx.userCafe.create({
         data: {
           userId: owner.id,
-          salonId: createdSalon.id,
-          salonRole: "SALON_OWNER",
+          cafeId: createdSalon.id,
+          cafeRole: "CAFE_OWNER",
           permissions: defaultOwnerPermissions
         }
       });
@@ -144,14 +144,14 @@ superAdminRouter.post("/salons", validate(schemas.salon), asyncHandler(async (re
     return createdSalon;
   });
 
-  res.status(201).json(salon);
+  res.status(201).json(cafe);
 }));
 
-superAdminRouter.get("/salons", asyncHandler(async (req, res) => {
+superAdminRouter.get("/cafes", asyncHandler(async (req, res) => {
   const q = req.query.q ? String(req.query.q).trim() : "";
   const status = req.query.status ? String(req.query.status) : "";
   res.json(
-    await prisma.salon.findMany({
+    await prisma.cafe.findMany({
       where: {
         ...(status ? { status } : {}),
         ...(q ? {
@@ -173,9 +173,9 @@ superAdminRouter.get("/salons", asyncHandler(async (req, res) => {
     })
   );
 }));
-superAdminRouter.get("/salons/:id", asyncHandler(async (req, res) =>
+superAdminRouter.get("/cafes/:id", asyncHandler(async (req, res) =>
   res.json(
-    await prisma.salon.findUnique({
+    await prisma.cafe.findUnique({
       where: { id: req.params.id },
       include: {
         subscriptions: { include: { plan: true, history: { orderBy: { createdAt: "desc" } } } },
@@ -187,9 +187,9 @@ superAdminRouter.get("/salons/:id", asyncHandler(async (req, res) =>
     })
   )
 ));
-superAdminRouter.patch("/salons/:id", validate(schemas.salon), asyncHandler(async (req, res) => {
+superAdminRouter.patch("/cafes/:id", validate(schemas.cafe), asyncHandler(async (req, res) => {
   const { ownerName, ownerEmail, ownerPassword, trialStartsAt, trialEndsAt, taxRate, ...data } = req.body;
-  res.json(await prisma.salon.update({
+  res.json(await prisma.cafe.update({
     where: { id: req.params.id },
     data: {
       ...data,
@@ -199,27 +199,27 @@ superAdminRouter.patch("/salons/:id", validate(schemas.salon), asyncHandler(asyn
     }
   }));
 }));
-superAdminRouter.patch("/salons/:id/archive", asyncHandler(async (req, res) => res.json(await prisma.salon.update({ where: { id: req.params.id }, data: { status: "EXPIRED" } }))));
-superAdminRouter.patch("/salons/:id/status", asyncHandler(async (req, res) => res.json(await prisma.salon.update({ where: { id: req.params.id }, data: { status: req.body.status } }))));
-superAdminRouter.patch("/salons/:id/features", asyncHandler(async (req, res) => res.json(await prisma.salon.update({ where: { id: req.params.id }, data: { featureFlags: fullFeatureFlags(req.body.featureFlags) } }))));
-superAdminRouter.post("/salons/:id/impersonate", asyncHandler(async (req, res) => {
-  const salon = await prisma.salon.findUnique({ where: { id: req.params.id } });
-  if (!salon) return res.status(404).json({ message: "Salon not found" });
+superAdminRouter.patch("/cafes/:id/archive", asyncHandler(async (req, res) => res.json(await prisma.cafe.update({ where: { id: req.params.id }, data: { status: "EXPIRED" } }))));
+superAdminRouter.patch("/cafes/:id/status", asyncHandler(async (req, res) => res.json(await prisma.cafe.update({ where: { id: req.params.id }, data: { status: req.body.status } }))));
+superAdminRouter.patch("/cafes/:id/features", asyncHandler(async (req, res) => res.json(await prisma.cafe.update({ where: { id: req.params.id }, data: { featureFlags: fullFeatureFlags(req.body.featureFlags) } }))));
+superAdminRouter.post("/cafes/:id/impersonate", asyncHandler(async (req, res) => {
+  const cafe = await prisma.cafe.findUnique({ where: { id: req.params.id } });
+  if (!cafe) return res.status(404).json({ message: "Cafe not found" });
   await createAuditLog({
     actorUserId: req.user.userId,
     module: "SUPPORT",
     action: "OWNER_IMPERSONATION_REQUESTED",
-    entityType: "SALON",
-    entityId: salon.id,
-    reference: salon.slug || salon.id,
-    summary: `Support impersonation requested for ${salon.name}`,
+    entityType: "CAFE",
+    entityId: cafe.id,
+    reference: cafe.slug || cafe.id,
+    summary: `Support impersonation requested for ${cafe.name}`,
     metadata: {
       actorUserId: req.user.userId,
       actorName: req.user.name,
       placeholder: true
     }
   });
-  res.json({ message: "Owner impersonation placeholder ready for support workflow.", salonId: salon.id });
+  res.json({ message: "Owner impersonation placeholder ready for support workflow.", cafeId: cafe.id });
 }));
 
 superAdminRouter.post("/plans", validate(schemas.plan), asyncHandler(async (req, res) => {
@@ -310,7 +310,7 @@ superAdminRouter.post("/subscriptions", validate(schemas.subscription), asyncHan
     });
     return tx.subscription.findUnique({
       where: { id: created.id },
-      include: { salon: true, plan: true, history: { orderBy: { createdAt: "desc" } } }
+      include: { cafe: true, plan: true, history: { orderBy: { createdAt: "desc" } } }
     });
   });
   res.status(201).json(sub);
@@ -325,13 +325,13 @@ superAdminRouter.get("/subscriptions", asyncHandler(async (req, res) => {
       ...(paymentStatus ? { paymentStatus } : {}),
       ...(q ? {
         OR: [
-          { salon: { is: { name: { contains: q, mode: "insensitive" } } } },
+          { cafe: { is: { name: { contains: q, mode: "insensitive" } } } },
           { plan: { is: { name: { contains: q, mode: "insensitive" } } } },
           { notes: { contains: q, mode: "insensitive" } }
         ]
       } : {})
     },
-    include: { salon: true, plan: true, history: { orderBy: { createdAt: "desc" } } },
+    include: { cafe: true, plan: true, history: { orderBy: { createdAt: "desc" } } },
     orderBy: { startsAt: "desc" }
   }));
 }));
@@ -385,7 +385,7 @@ superAdminRouter.patch("/subscriptions/:id", asyncHandler(async (req, res) => {
 
     return tx.subscription.findUnique({
       where: { id: row.id },
-      include: { salon: true, plan: true, history: { orderBy: { createdAt: "desc" } } }
+      include: { cafe: true, plan: true, history: { orderBy: { createdAt: "desc" } } }
     });
   });
 
@@ -436,7 +436,7 @@ superAdminRouter.get("/demo-leads", asyncHandler(async (req, res) => {
         } : {})
       },
       include: {
-        salon: {
+        cafe: {
           select: {
             id: true,
             name: true,
@@ -455,7 +455,7 @@ superAdminRouter.post("/demo-leads/:id/approve", validate(schemas.demoLeadReview
     actorName: req.user.name,
     planId: req.body.planId,
     trialDays: req.body.trialDays || 7,
-    salonName: req.body.salonName,
+    cafeName: req.body.cafeName,
     businessType: req.body.businessType,
     reviewNote: req.body.reviewNote
   });
@@ -497,11 +497,11 @@ superAdminRouter.get("/support-tickets", asyncHandler(async (req, res) => {
           { title: { contains: q, mode: "insensitive" } },
           { description: { contains: q, mode: "insensitive" } },
           { category: { contains: q, mode: "insensitive" } },
-          { salon: { is: { name: { contains: q, mode: "insensitive" } } } }
+          { cafe: { is: { name: { contains: q, mode: "insensitive" } } } }
         ]
       } : {})
     },
-    include: { salon: true, messages: { orderBy: { createdAt: "asc" } }, events: { orderBy: { createdAt: "asc" } } },
+    include: { cafe: true, messages: { orderBy: { createdAt: "asc" } }, events: { orderBy: { createdAt: "asc" } } },
     orderBy: { createdAt: "desc" }
   }));
 }));
@@ -550,7 +550,7 @@ superAdminRouter.patch("/support-tickets/:id", asyncHandler(async (req, res) => 
     }
     return tx.supportTicket.findUnique({
       where: { id: row.id },
-      include: { salon: true, messages: { orderBy: { createdAt: "asc" } }, events: { orderBy: { createdAt: "asc" } } }
+      include: { cafe: true, messages: { orderBy: { createdAt: "asc" } }, events: { orderBy: { createdAt: "asc" } } }
     });
   });
   res.json(updated);
@@ -580,7 +580,7 @@ superAdminRouter.post("/support-tickets/:id/messages", asyncHandler(async (req, 
       }
     });
   });
-  res.json(await prisma.supportTicket.findUnique({ where: { id: ticket.id }, include: { salon: true, messages: { orderBy: { createdAt: "asc" } }, events: { orderBy: { createdAt: "asc" } } } }));
+  res.json(await prisma.supportTicket.findUnique({ where: { id: ticket.id }, include: { cafe: true, messages: { orderBy: { createdAt: "asc" } }, events: { orderBy: { createdAt: "asc" } } } }));
 }));
 superAdminRouter.get("/settings", asyncHandler(async (req, res) => {
   const settings = await prisma.globalSetting.findFirst();
@@ -654,26 +654,26 @@ superAdminRouter.post("/settings", asyncHandler(async (req, res) => {
 superAdminRouter.get("/audit-logs", asyncHandler(async (req, res) => {
   const q = req.query.q ? String(req.query.q).trim().toLowerCase() : "";
   const type = req.query.type ? String(req.query.type).trim() : "";
-  const [salons, subscriptions, payments, tickets, leads] = await Promise.all([
-    prisma.salon.findMany({ take: 10, orderBy: { createdAt: "desc" } }),
-    prisma.subscription.findMany({ take: 10, orderBy: { startsAt: "desc" }, include: { salon: true, plan: true } }),
+  const [cafes, subscriptions, payments, tickets, leads] = await Promise.all([
+    prisma.cafe.findMany({ take: 10, orderBy: { createdAt: "desc" } }),
+    prisma.subscription.findMany({ take: 10, orderBy: { startsAt: "desc" }, include: { cafe: true, plan: true } }),
     prisma.payment.findMany({ take: 10, orderBy: { createdAt: "desc" }, include: { invoice: true } }),
-    prisma.supportTicket.findMany({ take: 10, orderBy: { updatedAt: "desc" }, include: { salon: true } }),
+    prisma.supportTicket.findMany({ take: 10, orderBy: { updatedAt: "desc" }, include: { cafe: true } }),
     prisma.demoLead.findMany({ take: 10, orderBy: { createdAt: "desc" } })
   ]);
 
   const logs = [
-    ...salons.map((salon) => ({
-      id: `salon-${salon.id}`,
+    ...cafes.map((cafe) => ({
+      id: `cafe-${cafe.id}`,
       type: "SALON_CREATED",
-      action: `Salon ${salon.name} created`,
-      meta: { salonId: salon.id, status: salon.status },
-      createdAt: salon.createdAt
+      action: `Cafe ${cafe.name} created`,
+      meta: { cafeId: cafe.id, status: cafe.status },
+      createdAt: cafe.createdAt
     })),
     ...subscriptions.map((subscription) => ({
       id: `subscription-${subscription.id}`,
       type: "SUBSCRIPTION_UPDATED",
-      action: `${subscription.salon?.name || "Salon"} assigned ${subscription.plan?.name || "plan"} (${subscription.status})`,
+      action: `${subscription.cafe?.name || "Cafe"} assigned ${subscription.plan?.name || "plan"} (${subscription.status})`,
       meta: { subscriptionId: subscription.id, status: subscription.status, paymentStatus: subscription.paymentStatus },
       createdAt: subscription.startsAt
     })),
@@ -688,7 +688,7 @@ superAdminRouter.get("/audit-logs", asyncHandler(async (req, res) => {
       id: `ticket-${ticket.id}`,
       type: "SUPPORT_ACTIVITY",
       action: `Support ticket ${ticket.title} is ${ticket.status}`,
-      meta: { ticketId: ticket.id, salon: ticket.salon?.name || "Global" },
+      meta: { ticketId: ticket.id, cafe: ticket.cafe?.name || "Global" },
       createdAt: ticket.updatedAt
     })),
     ...leads.map((lead) => ({

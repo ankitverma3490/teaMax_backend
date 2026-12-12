@@ -20,10 +20,10 @@ const fieldLabelAliases = {
   loginAccessToken: "Secure Login Token",
   startsAt: "Start Date",
   endsAt: "End Date",
-  userSalonId: "Staff User",
+  userCafeId: "Staff User",
   serviceId: "Service",
   branchId: "Branch",
-  salonId: "Salon ID",
+  cafeId: "Cafe ID",
   planId: "Plan ID",
   customerId: "Customer",
   staffUserId: "Assigned Staff",
@@ -41,7 +41,7 @@ const fieldLabelAliases = {
   scheduledFor: "Schedule Time",
   type: "Template Type",
   content: "Template Content",
-  company: "Salon Name",
+  company: "Cafe Name",
   pointsPerCurrency: "Points Per Currency",
   minRedeemPoints: "Minimum Redeem Points",
   maxRedeemPercent: "Maximum Redemption Percent",
@@ -231,13 +231,13 @@ const appointmentServiceItemSchema = z.object({
 });
 
 export const schemas = {
-  register: z.object({ body: z.object({ name: z.string().min(2), email: emailLikeSchema, password: z.string().min(6), salonId: z.string().optional() }) }),
+  register: z.object({ body: z.object({ name: z.string().min(2), email: emailLikeSchema, password: z.string().min(6), cafeId: z.string().optional() }) }),
   login: z.object({ body: z.object({ email: emailLikeSchema, password: z.string().min(6), loginAccessToken: z.string().optional() }) }),
   forgotPassword: z.object({ body: z.object({ email: emailLikeSchema }) }),
   validateResetToken: z.object({ body: z.object({ token: z.string().min(12) }) }),
   resetPassword: z.object({ body: z.object({ token: z.string().min(12), password: z.string().min(8) }) }),
 
-  salon: z.object({
+  cafe: z.object({
     body: z.object({
       name: z.string().min(2),
       slug: z.string().min(2),
@@ -277,7 +277,7 @@ export const schemas = {
   }),
   subscription: z.object({
     body: z.object({
-      salonId: idSchema,
+      cafeId: idSchema,
       planId: idSchema,
       status: z.enum(["TRIAL", "ACTIVE", "EXPIRED", "SUSPENDED"]),
       paymentStatus: optionalString,
@@ -388,7 +388,7 @@ export const schemas = {
       name: z.string().trim().min(2).max(200),
       email: emailLikeSchema,
       password: z.string().min(8).max(128),
-      salonRole: z.enum(["SALON_OWNER", "MANAGER", "RECEPTIONIST", "STAFF", "INVENTORY_MANAGER", "ACCOUNTANT"]),
+      cafeRole: z.enum(["CAFE_OWNER", "MANAGER", "RECEPTIONIST", "STAFF", "INVENTORY_MANAGER", "ACCOUNTANT"]),
       branchId: z.string().nullable().optional(),
       customRoleId: z.string().nullable().optional(),
       phone: optionalIndianPhoneSchema,
@@ -413,7 +413,7 @@ export const schemas = {
   }),
   userMembershipUpdate: z.object({
     body: z.object({
-      salonRole: z.enum(["SALON_OWNER", "MANAGER", "RECEPTIONIST", "STAFF", "INVENTORY_MANAGER", "ACCOUNTANT"]).optional(),
+      cafeRole: z.enum(["CAFE_OWNER", "MANAGER", "RECEPTIONIST", "STAFF", "INVENTORY_MANAGER", "ACCOUNTANT"]).optional(),
       branchId: z.string().nullable().optional(),
       customRoleId: z.string().nullable().optional(),
       phone: optionalIndianPhoneSchema,
@@ -508,7 +508,7 @@ export const schemas = {
     body: z.object({
       planId: z.string().optional(),
       trialDays: z.number().int().min(1).max(30).optional(),
-      salonName: z.string().min(2).optional(),
+      cafeName: z.string().min(2).optional(),
       businessType: z.string().optional(),
       reviewNote: z.string().optional()
     })
@@ -516,7 +516,7 @@ export const schemas = {
   demoLeadReject: z.object({ body: z.object({ reviewNote: z.string().min(2) }) }),
   supportTicket: z.object({ body: z.object({ title: z.string().min(2), category: z.string().optional(), priority: z.string().optional(), description: z.string().optional(), attachmentUrl: z.string().optional() }) }),
   supportTicketMessage: z.object({ body: z.object({ message: z.string().min(2), attachmentUrl: z.string().optional() }) }),
-  salonSettings: z.object({ body: z.object({ invoicePrefix: z.string().optional(), invoiceFooter: z.string().optional(), taxLabel: z.string().optional(), paymentModes: z.any().optional(), whatsappNumber: optionalIndianPhoneSchema, bookingNotes: z.string().optional(), cancellationPolicy: z.string().optional(), branchId: z.string().nullable().optional(), paymentGatewaySettings: z.any().optional(), advancedSettings: z.any().optional(), smsSettings: z.any().optional(), allowNegativeStock: z.boolean().optional() }) }),
+  cafeSettings: z.object({ body: z.object({ invoicePrefix: z.string().optional(), invoiceFooter: z.string().optional(), taxLabel: z.string().optional(), paymentModes: z.any().optional(), whatsappNumber: optionalIndianPhoneSchema, bookingNotes: z.string().optional(), cancellationPolicy: z.string().optional(), branchId: z.string().nullable().optional(), paymentGatewaySettings: z.any().optional(), advancedSettings: z.any().optional(), smsSettings: z.any().optional(), allowNegativeStock: z.boolean().optional() }) }),
   customRole: z.object({ body: z.object({ name: z.string().min(2), description: z.string().optional(), permissions: permissionMap }) }),
 
   appointment: z.object({
@@ -570,7 +570,7 @@ export const schemas = {
   }),
   staffSchedule: z.object({
     body: z.object({
-      userSalonId: idSchema,
+      userCafeId: idSchema,
       branchId: z.string().nullable().optional(),
       weekday: z.number().int().min(0).max(6),
       startTime: z.string().regex(/^\d{2}:\d{2}$/),
@@ -580,7 +580,7 @@ export const schemas = {
   }),
   staffBreak: z.object({
     body: z.object({
-      userSalonId: idSchema,
+      userCafeId: idSchema,
       weekday: z.number().int().min(0).max(6),
       startTime: z.string().regex(/^\d{2}:\d{2}$/),
       endTime: z.string().regex(/^\d{2}:\d{2}$/)
@@ -911,7 +911,7 @@ export const schemas = {
     body: z.object({
       storeEnabled: z.boolean().optional(),
       allowCod: z.boolean().optional(),
-      allowPayAtSalon: z.boolean().optional(),
+      allowPayAtCafe: z.boolean().optional(),
       allowOnlinePayment: z.boolean().optional(),
       pickupEnabled: z.boolean().optional(),
       deliveryEnabled: z.boolean().optional(),
@@ -938,7 +938,7 @@ export const schemas = {
       customerPhone: indianPhoneSchema,
       customerEmail: optionalEmailLike,
       note: optionalString,
-      paymentMode: z.enum(["COD", "PAY_AT_SALON", "ONLINE_PLACEHOLDER"]).default("PAY_AT_SALON"),
+      paymentMode: z.enum(["COD", "PAY_AT_CAFE", "ONLINE_PLACEHOLDER"]).default("PAY_AT_CAFE"),
       fulfillmentMethod: z.enum(["PICKUP", "DELIVERY"]).default("PICKUP"),
       couponCode: optionalString,
       giftCardCode: optionalString,
@@ -954,7 +954,7 @@ export const schemas = {
   }),
   customerRegister: z.object({
     body: z.object({
-      salonSlug: z.string().min(2),
+      cafeSlug: z.string().min(2),
       name: z.string().min(2),
       phone: indianPhoneSchema,
       email: optionalEmailLike,
@@ -963,7 +963,7 @@ export const schemas = {
   }),
   customerLogin: z.object({
     body: z.object({
-      salonSlug: z.string().min(2),
+      cafeSlug: z.string().min(2),
       emailOrPhone: emailOrIndianPhoneSchema,
       password: z.string().min(6)
     })
@@ -1186,7 +1186,7 @@ export const schemas = {
   }),
   attendance: z.object({
     body: z.object({
-      userSalonId: idSchema,
+      userCafeId: idSchema,
       branchId: z.string().nullable().optional(),
       checkInAt: optionalDateString,
       checkOutAt: optionalDateString,
@@ -1239,7 +1239,7 @@ export const schemas = {
   }),
   leaveRequest: z.object({
     body: z.object({
-      userSalonId: z.string().optional(),
+      userCafeId: z.string().optional(),
       startDate: requiredDateString,
       endDate: requiredDateString,
       reason: optionalString,
@@ -1338,7 +1338,7 @@ export const schemas = {
   }),
   notificationTest: z.object({
     body: z.object({
-      userSalonId: z.string().nullable().optional(),
+      userCafeId: z.string().nullable().optional(),
       title: z.string().min(2),
       message: z.string().min(2),
       linkUrl: optionalString

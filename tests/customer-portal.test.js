@@ -3,7 +3,7 @@ import request from "supertest";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const prismaMock = {
-  salon: {
+  cafe: {
     findUnique: vi.fn()
   },
   catalogSetting: {
@@ -51,7 +51,7 @@ vi.mock("../src/middlewares/rbac.js", () => ({
     req.user = {
       userId: "user-1",
       customerId: "customer-1",
-      salonId: "salon-1",
+      cafeId: "cafe-1",
       systemRole: "CUSTOMER"
     };
     next();
@@ -79,18 +79,18 @@ describe("customer portal contract", () => {
     compareMock.mockReset();
   });
 
-  it("returns salon storefront context on login", async () => {
-    prismaMock.salon.findUnique
-      .mockResolvedValueOnce({ id: "salon-1", name: "Demo Salon", slug: "demo-salon", featureFlags: {} })
-      .mockResolvedValueOnce({ id: "salon-1", featureFlags: {} })
-      .mockResolvedValueOnce({ id: "salon-1", name: "Demo Salon", slug: "demo-salon" });
+  it("returns cafe storefront context on login", async () => {
+    prismaMock.cafe.findUnique
+      .mockResolvedValueOnce({ id: "cafe-1", name: "Demo Cafe", slug: "demo-cafe", featureFlags: {} })
+      .mockResolvedValueOnce({ id: "cafe-1", featureFlags: {} })
+      .mockResolvedValueOnce({ id: "cafe-1", name: "Demo Cafe", slug: "demo-cafe" });
     prismaMock.subscription.findFirst.mockResolvedValue({
       status: "ACTIVE",
       plan: { featureFlags: { customerPortal: true } }
     });
     prismaMock.customer.findFirst.mockResolvedValue({
       id: "customer-1",
-      salonId: "salon-1",
+      cafeId: "cafe-1",
       phone: "+913001112233",
       user: {
         id: "user-1",
@@ -103,7 +103,7 @@ describe("customer portal contract", () => {
     compareMock.mockResolvedValue(true);
 
     const response = await request(buildApp()).post("/customer/login").send({
-      salonSlug: "demo-salon",
+      cafeSlug: "demo-cafe",
       emailOrPhone: "+913001112233",
       password: "Password@123"
     });
@@ -111,25 +111,25 @@ describe("customer portal contract", () => {
     expect(response.status).toBe(200);
     expect(response.body.customer).toEqual(expect.objectContaining({
       id: "customer-1",
-      salonId: "salon-1",
-      salonName: "Demo Salon",
-      salonSlug: "demo-salon",
+      cafeId: "cafe-1",
+      cafeName: "Demo Cafe",
+      cafeSlug: "demo-cafe",
       storefrontSlug: "demo-store",
-      catalogLink: expect.stringContaining("/salon/demo-store")
+      catalogLink: expect.stringContaining("/cafe/demo-store")
     }));
   });
 
   it("returns portal context with profile payload", async () => {
-    prismaMock.salon.findUnique
-      .mockResolvedValueOnce({ id: "salon-1", featureFlags: {} })
-      .mockResolvedValueOnce({ id: "salon-1", name: "Demo Salon", slug: "demo-salon" });
+    prismaMock.cafe.findUnique
+      .mockResolvedValueOnce({ id: "cafe-1", featureFlags: {} })
+      .mockResolvedValueOnce({ id: "cafe-1", name: "Demo Cafe", slug: "demo-cafe" });
     prismaMock.subscription.findFirst.mockResolvedValue({
       status: "ACTIVE",
       plan: { featureFlags: { customerPortal: true } }
     });
     prismaMock.customer.findFirst.mockResolvedValue({
       id: "customer-1",
-      salonId: "salon-1",
+      cafeId: "cafe-1",
       name: "Portal Customer",
       phone: "+913001112233",
       email: "customer@test.local"
@@ -140,21 +140,21 @@ describe("customer portal contract", () => {
 
     expect(response.status).toBe(200);
     expect(response.body.portalContext).toEqual(expect.objectContaining({
-      salonName: "Demo Salon",
-      salonSlug: "demo-salon",
+      cafeName: "Demo Cafe",
+      cafeSlug: "demo-cafe",
       storefrontSlug: "demo-store"
     }));
   });
 
   it("marks customer notifications as read", async () => {
-    prismaMock.salon.findUnique.mockResolvedValue({ id: "salon-1", featureFlags: {} });
+    prismaMock.cafe.findUnique.mockResolvedValue({ id: "cafe-1", featureFlags: {} });
     prismaMock.subscription.findFirst.mockResolvedValue({
       status: "ACTIVE",
       plan: { featureFlags: { customerPortal: true } }
     });
     prismaMock.customerNotification.findFirst.mockResolvedValue({
       id: "cn-1",
-      salonId: "salon-1",
+      cafeId: "cafe-1",
       customerId: "customer-1",
       isRead: false
     });
@@ -173,7 +173,7 @@ describe("customer portal contract", () => {
     expect(allResponse.body.ok).toBe(true);
     expect(prismaMock.customerNotification.updateMany).toHaveBeenCalledWith({
       where: {
-        salonId: "salon-1",
+        cafeId: "cafe-1",
         customerId: "customer-1"
       },
       data: { isRead: true }

@@ -24,9 +24,9 @@ const buildApp = (userOverrides = {}) => {
   app.use((req, res, next) => {
     req.user = {
       userId: "user-1",
-      systemRole: "SALON_USER",
-      salonId: "salon-1",
-      salonRole: "MANAGER",
+      systemRole: "CAFE_USER",
+      cafeId: "cafe-1",
+      cafeRole: "MANAGER",
       membershipId: "membership-1",
       permissions: { reports: ["view"] },
       featureFlags: { reports: true },
@@ -59,9 +59,9 @@ describe("reports routes", () => {
         total: 400,
         discount: 0,
         items: [
-          { staffUserSalonId: "staff-1", staffName: "Ayesha", itemType: "SERVICE", qty: 2, unitPrice: 100, lineTotal: 200, commissionAmount: 20 },
-          { staffUserSalonId: "staff-1", staffName: "Ayesha", itemType: "SERVICE", qty: 1, unitPrice: 120, lineTotal: 120, commissionAmount: 12 },
-          { staffUserSalonId: "staff-2", staffName: "Bilal", itemType: "SERVICE", qty: 1, unitPrice: 80, lineTotal: 80, commissionAmount: 8 }
+          { staffUserCafeId: "staff-1", staffName: "Ayesha", itemType: "SERVICE", qty: 2, unitPrice: 100, lineTotal: 200, commissionAmount: 20 },
+          { staffUserCafeId: "staff-1", staffName: "Ayesha", itemType: "SERVICE", qty: 1, unitPrice: 120, lineTotal: 120, commissionAmount: 12 },
+          { staffUserCafeId: "staff-2", staffName: "Bilal", itemType: "SERVICE", qty: 1, unitPrice: 80, lineTotal: 80, commissionAmount: 8 }
         ]
       }
     ]);
@@ -85,13 +85,13 @@ describe("reports routes", () => {
         total: 450,
         discount: 0,
         items: [
-          { staffUserSalonId: "membership-1", staffName: "Ayesha", itemType: "SERVICE", qty: 1, unitPrice: 150, lineTotal: 150, commissionAmount: 15 },
-          { staffUserSalonId: "membership-2", staffName: "Bilal", itemType: "SERVICE", qty: 1, unitPrice: 300, lineTotal: 300, commissionAmount: 30 }
+          { staffUserCafeId: "membership-1", staffName: "Ayesha", itemType: "SERVICE", qty: 1, unitPrice: 150, lineTotal: 150, commissionAmount: 15 },
+          { staffUserCafeId: "membership-2", staffName: "Bilal", itemType: "SERVICE", qty: 1, unitPrice: 300, lineTotal: 300, commissionAmount: 30 }
         ]
       }
     ]);
 
-    const response = await request(buildApp({ salonRole: "STAFF" })).get("/reports/staff-performance");
+    const response = await request(buildApp({ cafeRole: "STAFF" })).get("/reports/staff-performance");
 
     expect(response.status).toBe(200);
     expect(response.body).toHaveLength(2);

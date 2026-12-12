@@ -1,17 +1,17 @@
 import { prisma } from "./prisma.js";
 
-export const runExpiredDemoCleanup = async ({ actorName = "SYSTEM", salonId = null } = {}) => {
+export const runExpiredDemoCleanup = async ({ actorName = "SYSTEM", cafeId = null } = {}) => {
   const now = new Date();
   const where = {
     status: "TRIAL",
     endsAt: { lt: now },
-    ...(salonId ? { salonId } : {})
+    ...(cafeId ? { cafeId } : {})
   };
 
   const expiredTrials = await prisma.subscription.findMany({
     where,
     include: {
-      salon: true
+      cafe: true
     }
   });
 
@@ -29,8 +29,8 @@ export const runExpiredDemoCleanup = async ({ actorName = "SYSTEM", salonId = nu
         }
       });
 
-      const updatedSalon = await tx.salon.update({
-        where: { id: subscription.salonId },
+      const updatedSalon = await tx.cafe.update({
+        where: { id: subscription.cafeId },
         data: {
           status: "EXPIRED"
         }
@@ -51,7 +51,7 @@ export const runExpiredDemoCleanup = async ({ actorName = "SYSTEM", salonId = nu
 
       return {
         subscription: updatedSubscription,
-        salon: updatedSalon
+        cafe: updatedSalon
       };
     });
 

@@ -21,8 +21,8 @@ const buildApp = () => {
       id: "owner-user",
       userId: "owner-user",
       name: "Owner User",
-      systemRole: "SALON_USER",
-      salonId: "salon-1",
+      systemRole: "CAFE_USER",
+      cafeId: "cafe-1",
       permissions: { purchases: ["view", "create", "edit"], inventory: ["view", "create", "edit"] },
       featureFlags: { inventory: true }
     };

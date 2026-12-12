@@ -6,7 +6,7 @@ const prismaMock = {
   customerFeedback: {
     findMany: vi.fn()
   },
-  salonSetting: {
+  cafeSetting: {
     findFirst: vi.fn()
   },
   enquiry: {
@@ -46,8 +46,8 @@ const buildApp = () => {
     req.user = {
       userId: "owner-1",
       name: "Owner",
-      systemRole: "SALON_USER",
-      salonId: "salon-1",
+      systemRole: "CAFE_USER",
+      cafeId: "cafe-1",
       membershipId: "membership-1",
       featureFlags: {
         feedback: true,
@@ -68,7 +68,7 @@ const buildApp = () => {
         payroll: ["view"]
       }
     };
-    req.salonId = "salon-1";
+    req.cafeId = "cafe-1";
     next();
   });
   const router = express.Router();
@@ -82,7 +82,7 @@ const buildApp = () => {
 describe("phase4 filtered endpoints", () => {
   beforeEach(() => {
     prismaMock.customerFeedback.findMany.mockReset();
-    prismaMock.salonSetting.findFirst.mockReset();
+    prismaMock.cafeSetting.findFirst.mockReset();
     prismaMock.enquiry.findMany.mockReset();
     prismaMock.expense.findMany.mockReset();
     prismaMock.attendanceRecord.findMany.mockReset();
@@ -91,7 +91,7 @@ describe("phase4 filtered endpoints", () => {
     prismaMock.payrollRun.findMany.mockReset();
     prismaMock.customerFeedback.findMany.mockResolvedValue([]);
     prismaMock.enquiry.findMany.mockResolvedValue([]);
-    prismaMock.salonSetting.findFirst.mockResolvedValue(null);
+    prismaMock.cafeSetting.findFirst.mockResolvedValue(null);
     prismaMock.expense.findMany.mockResolvedValue([]);
     prismaMock.attendanceRecord.findMany.mockResolvedValue([]);
     prismaMock.leaveRequest.findMany.mockResolvedValue([]);
@@ -105,7 +105,7 @@ describe("phase4 filtered endpoints", () => {
     expect(response.status).toBe(200);
     expect(prismaMock.customerFeedback.findMany).toHaveBeenCalledWith(expect.objectContaining({
       where: expect.objectContaining({
-        salonId: "salon-1",
+        cafeId: "cafe-1",
         status: "NEW",
         branchId: "branch-1"
       })
@@ -118,7 +118,7 @@ describe("phase4 filtered endpoints", () => {
     expect(response.status).toBe(200);
     expect(prismaMock.enquiry.findMany).toHaveBeenCalledWith(expect.objectContaining({
       where: expect.objectContaining({
-        salonId: "salon-1",
+        cafeId: "cafe-1",
         status: "CONTACTED"
       })
     }));
@@ -129,7 +129,7 @@ describe("phase4 filtered endpoints", () => {
     expect(expenseResponse.status).toBe(200);
     expect(prismaMock.expense.findMany).toHaveBeenCalledWith(expect.objectContaining({
       where: expect.objectContaining({
-        salonId: "salon-1",
+        cafeId: "cafe-1",
         status: "APPROVED",
         branchId: "branch-1",
         OR: expect.arrayContaining([
@@ -143,9 +143,9 @@ describe("phase4 filtered endpoints", () => {
     expect(attendanceResponse.status).toBe(200);
     expect(prismaMock.attendanceRecord.findMany).toHaveBeenCalledWith(expect.objectContaining({
       where: expect.objectContaining({
-        salonId: "salon-1",
+        cafeId: "cafe-1",
         branchId: "branch-1",
-        userSalon: { is: { user: { is: { name: { contains: "ayesha", mode: "insensitive" } } } } }
+        userCafe: { is: { user: { is: { name: { contains: "ayesha", mode: "insensitive" } } } } }
       })
     }));
 
@@ -153,9 +153,9 @@ describe("phase4 filtered endpoints", () => {
     expect(leaveResponse.status).toBe(200);
     expect(prismaMock.leaveRequest.findMany).toHaveBeenCalledWith(expect.objectContaining({
       where: expect.objectContaining({
-        salonId: "salon-1",
+        cafeId: "cafe-1",
         status: "APPROVED",
-        userSalon: { is: { user: { is: { name: { contains: "amna", mode: "insensitive" } } } } }
+        userCafe: { is: { user: { is: { name: { contains: "amna", mode: "insensitive" } } } } }
       })
     }));
 
@@ -163,7 +163,7 @@ describe("phase4 filtered endpoints", () => {
     expect(incentiveResponse.status).toBe(200);
     expect(prismaMock.incentiveRule.findMany).toHaveBeenCalledWith(expect.objectContaining({
       where: expect.objectContaining({
-        salonId: "salon-1",
+        cafeId: "cafe-1",
         OR: expect.arrayContaining([
           expect.objectContaining({ name: { contains: "sales", mode: "insensitive" } }),
           expect.objectContaining({ targetType: { contains: "sales", mode: "insensitive" } })
@@ -175,7 +175,7 @@ describe("phase4 filtered endpoints", () => {
     expect(payrollResponse.status).toBe(200);
     expect(prismaMock.payrollRun.findMany).toHaveBeenCalledWith(expect.objectContaining({
       where: expect.objectContaining({
-        salonId: "salon-1",
+        cafeId: "cafe-1",
         status: "PAID",
         branchId: "branch-1"
       })

@@ -16,15 +16,15 @@ const toNumber = (value, fallback = 0) => {
   return Number.isFinite(parsed) ? parsed : fallback;
 };
 
-export const getSalonAutomationSettings = async (salonId, branchId = null) => {
+export const getSalonAutomationSettings = async (cafeId, branchId = null) => {
   const [branchSetting, globalSetting] = await Promise.all([
     branchId
-      ? prisma.salonSetting.findFirst({
-          where: { salonId, branchId }
+      ? prisma.cafeSetting.findFirst({
+          where: { cafeId, branchId }
         })
       : Promise.resolve(null),
-    prisma.salonSetting.findFirst({
-      where: { salonId, branchId: null }
+    prisma.cafeSetting.findFirst({
+      where: { cafeId, branchId: null }
     })
   ]);
 
@@ -46,8 +46,8 @@ export const getSalonAutomationSettings = async (salonId, branchId = null) => {
  * Also checks the top-level emailEnabled flag for email-type toggles.
  * toggleKey matches the keys in advancedSettings.notificationSettings.toggles.
  */
-export const getNotificationToggles = async (salonId, branchId = null) => {
-  const settings = await getSalonAutomationSettings(salonId, branchId);
+export const getNotificationToggles = async (cafeId, branchId = null) => {
+  const settings = await getSalonAutomationSettings(cafeId, branchId);
   const toggles = toPlainObject(settings.notificationSettings.toggles);
   const emailEnabled = settings.notificationSettings.emailEnabled !== false;
   const smsEnabled = settings.notificationSettings.smsEnabled !== false;
@@ -104,7 +104,7 @@ const createReminderLog = async (appointmentId, details) =>
   });
 
 const createFeedbackAudit = async ({
-  salonId,
+  cafeId,
   actorUserId = null,
   actorMembershipId = null,
   entityType,
@@ -113,7 +113,7 @@ const createFeedbackAudit = async ({
   metadata
 }) =>
   createAuditLog({
-    salonId,
+    cafeId,
     actorUserId,
     actorMembershipId,
     module: "FEEDBACK",
@@ -124,10 +124,10 @@ const createFeedbackAudit = async ({
     metadata
   });
 
-const feedbackAuditExists = async ({ salonId, entityType, entityId }) =>
+const feedbackAuditExists = async ({ cafeId, entityType, entityId }) =>
   prisma.auditLog.findFirst({
     where: {
-      salonId,
+      cafeId,
       module: "FEEDBACK",
       action: entityType === "Appointment" ? FEEDBACK_APPOINTMENT_ACTION : FEEDBACK_INVOICE_ACTION,
       entityType,
@@ -136,13 +136,13 @@ const feedbackAuditExists = async ({ salonId, entityType, entityId }) =>
   });
 
 export const maybeSendFeedbackRequestForAppointment = async ({
-  salonId,
+  cafeId,
   appointmentId,
   actorUserId = null,
   actorMembershipId = null
 }) => {
   const appointment = await prisma.appointment.findFirst({
-    where: { id: appointmentId, salonId },
+    where: { id: appointmentId, cafeId },
     include: {
       customer: true
     }
@@ -155,7 +155,7 @@ export const maybeSendFeedbackRequestForAppointment = async ({
   }
 
   const alreadySent = await feedbackAuditExists({
-    salonId,
+    cafeId,
     entityType: "Appointment",
     entityId: appointment.id
   });
@@ -164,7 +164,7 @@ export const maybeSendFeedbackRequestForAppointment = async ({
   }
 
   const delivery = await attemptCustomerTemplateEmail({
-    salonId,
+    cafeId,
     toEmail: appointment.customer?.email || "",
     templateType: "google_review_feedback",
     context: {
@@ -176,7 +176,7 @@ export const maybeSendFeedbackRequestForAppointment = async ({
 
   if (!delivery.skipped) {
     await createFeedbackAudit({
-      salonId,
+      cafeId,
       actorUserId,
       actorMembershipId,
       entityType: "Appointment",
@@ -193,13 +193,13 @@ export const maybeSendFeedbackRequestForAppointment = async ({
 };
 
 export const maybeSendFeedbackRequestForInvoice = async ({
-  salonId,
+  cafeId,
   invoiceId,
   actorUserId = null,
   actorMembershipId = null
 }) => {
   const invoice = await prisma.invoice.findFirst({
-    where: { id: invoiceId, salonId },
+    where: { id: invoiceId, cafeId },
     include: {
       customer: true,
       appointment: true
@@ -213,7 +213,7 @@ export const maybeSendFeedbackRequestForInvoice = async ({
   }
   if (invoice.appointmentId) {
     const appointmentFeedbackSent = await feedbackAuditExists({
-      salonId,
+      cafeId,
       entityType: "Appointment",
       entityId: invoice.appointmentId
     });
@@ -223,7 +223,7 @@ export const maybeSendFeedbackRequestForInvoice = async ({
   }
 
   const alreadySent = await feedbackAuditExists({
-    salonId,
+    cafeId,
     entityType: "Invoice",
     entityId: invoice.id
   });
@@ -232,7 +232,7 @@ export const maybeSendFeedbackRequestForInvoice = async ({
   }
 
   const delivery = await attemptCustomerTemplateEmail({
-    salonId,
+    cafeId,
     toEmail: invoice.customer?.email || "",
     templateType: "google_review_feedback",
     context: {
@@ -244,7 +244,7 @@ export const maybeSendFeedbackRequestForInvoice = async ({
 
   if (!delivery.skipped) {
     await createFeedbackAudit({
-      salonId,
+      cafeId,
       actorUserId,
       actorMembershipId,
       entityType: "Invoice",
@@ -260,30 +260,30 @@ export const maybeSendFeedbackRequestForInvoice = async ({
   return delivery;
 };
 
-const sendCampaignEmail = async ({ salonId, campaign, customer }) => {
+const sendCampaignEmail = async ({ cafeId, campaign, customer }) => {
   if (!customer?.email) {
     return { skipped: true, reason: "missing-email" };
   }
-  const variables = await resolveTemplateContext(salonId, {
+  const variables = await resolveTemplateContext(cafeId, {
     customerId: customer.id
   });
   const renderedBody = renderTemplateText(campaign.message || "", variables);
   return sendMail({
     to: customer.email,
-    subject: campaign.name || "Salon Campaign",
+    subject: campaign.name || "Cafe Campaign",
     html: `<div>${renderedBody}</div>`,
     text: renderedBody
   });
 };
 
 export const dispatchCampaign = async ({
-  salonId,
+  cafeId,
   campaignId,
   actorUserId = null,
   actorMembershipId = null
 }) => {
   const campaign = await prisma.campaign.findFirst({
-    where: { id: campaignId, salonId }
+    where: { id: campaignId, cafeId }
   });
   if (!campaign) {
     const error = new Error("Campaign not found");
@@ -291,7 +291,7 @@ export const dispatchCampaign = async ({
     throw error;
   }
 
-  const audience = await getCampaignAudience(salonId, campaign.audienceFilter, campaign.audienceMeta || {});
+  const audience = await getCampaignAudience(cafeId, campaign.audienceFilter, campaign.audienceMeta || {});
   const reachable = [];
   const skipped = [];
 
@@ -311,7 +311,7 @@ export const dispatchCampaign = async ({
 
   if (campaign.type === "EMAIL") {
     const results = await Promise.allSettled(
-      reachable.map((customer) => sendCampaignEmail({ salonId, campaign, customer }))
+      reachable.map((customer) => sendCampaignEmail({ cafeId, campaign, customer }))
     );
     results.forEach((result, index) => {
       const customer = reachable[index];
@@ -363,7 +363,7 @@ export const dispatchCampaign = async ({
   });
 
   await createAuditLog({
-    salonId,
+    cafeId,
     actorUserId,
     actorMembershipId,
     module: "CAMPAIGNS",
@@ -408,7 +408,7 @@ export const processScheduledCampaigns = async () => {
   const results = [];
   for (const campaign of dueCampaigns) {
     try {
-      results.push(await dispatchCampaign({ salonId: campaign.salonId, campaignId: campaign.id }));
+      results.push(await dispatchCampaign({ cafeId: campaign.cafeId, campaignId: campaign.id }));
     } catch (error) {
       await prisma.campaignLog.create({
         data: {
@@ -445,7 +445,7 @@ export const processAppointmentReminderEmails = async () => {
 
   for (const appointment of appointments) {
     if (!appointment.customer?.email) continue;
-    const settings = await getSalonAutomationSettings(appointment.salonId, appointment.branchId);
+    const settings = await getSalonAutomationSettings(appointment.cafeId, appointment.branchId);
     if (!isReminderAutomationEnabled(settings)) continue;
 
     const reminderWindowMs = getReminderWindowMs(settings);
@@ -457,7 +457,7 @@ export const processAppointmentReminderEmails = async () => {
     if (alreadySent) continue;
 
     const delivery = await attemptCustomerTemplateEmail({
-      salonId: appointment.salonId,
+      cafeId: appointment.cafeId,
       toEmail: appointment.customer.email,
       templateType: "appointment_reminder",
       context: {
@@ -489,18 +489,18 @@ export const processLifecycleNotifications = async () => {
   const results = { birthday: 0, anniversary: 0, loyaltyExpiry: 0, membershipExpiry: 0, packageExpiry: 0, giftCardExpiry: 0 };
 
   // Get all distinct salonIds that have settings
-  const salonIds = await prisma.salonSetting.findMany({
+  const salonIds = await prisma.cafeSetting.findMany({
     where: { branchId: null },
-    select: { salonId: true }
-  }).then((rows) => rows.map((r) => r.salonId));
+    select: { cafeId: true }
+  }).then((rows) => rows.map((r) => r.cafeId));
 
-  for (const salonId of salonIds) {
-    const { isOn, emailEnabled } = await getNotificationToggles(salonId).catch(() => ({ isOn: () => false, emailEnabled: false }));
+  for (const cafeId of salonIds) {
+    const { isOn, emailEnabled } = await getNotificationToggles(cafeId).catch(() => ({ isOn: () => false, emailEnabled: false }));
 
     // ── Birthday Offer ────────────────────────────────────────────────────────
     if (isOn("birthdayOffer") && emailEnabled) {
       const birthdayCustomers = await prisma.customer.findMany({
-        where: { salonId, dateOfBirth: { not: null } }
+        where: { cafeId, dateOfBirth: { not: null } }
       });
       for (const customer of birthdayCustomers) {
         if (!customer.email || !customer.dateOfBirth) continue;
@@ -508,13 +508,13 @@ export const processLifecycleNotifications = async () => {
         const bdayStr = `${bday.getMonth() + 1}-${bday.getDate()}`;
         if (bdayStr !== todayStr) continue;
         const alreadySent = await prisma.auditLog.findFirst({
-          where: { salonId, module: "LIFECYCLE", action: "BIRTHDAY_EMAIL_SENT", entityId: customer.id,
+          where: { cafeId, module: "LIFECYCLE", action: "BIRTHDAY_EMAIL_SENT", entityId: customer.id,
             createdAt: { gte: new Date(now.getFullYear(), now.getMonth(), now.getDate()) } }
         });
         if (alreadySent) continue;
-        await attemptCustomerTemplateEmail({ salonId, toEmail: customer.email, templateType: "birthday_offer_template", context: { customerId: customer.id } }).catch(() => {});
-        await createCustomerNotification({ salonId, customerId: customer.id, title: "🎂 Happy Birthday!", message: "Wishing you a wonderful birthday! A special offer awaits you." }).catch(() => {});
-        await createAuditLog({ salonId, module: "LIFECYCLE", action: "BIRTHDAY_EMAIL_SENT", entityType: "Customer", entityId: customer.id, summary: "Birthday offer email sent" }).catch(() => {});
+        await attemptCustomerTemplateEmail({ cafeId, toEmail: customer.email, templateType: "birthday_offer_template", context: { customerId: customer.id } }).catch(() => {});
+        await createCustomerNotification({ cafeId, customerId: customer.id, title: "🎂 Happy Birthday!", message: "Wishing you a wonderful birthday! A special offer awaits you." }).catch(() => {});
+        await createAuditLog({ cafeId, module: "LIFECYCLE", action: "BIRTHDAY_EMAIL_SENT", entityType: "Customer", entityId: customer.id, summary: "Birthday offer email sent" }).catch(() => {});
         results.birthday++;
       }
     }
@@ -522,7 +522,7 @@ export const processLifecycleNotifications = async () => {
     // ── Anniversary Offer ─────────────────────────────────────────────────────
     if (isOn("anniversaryOffer") && emailEnabled) {
       const anniversaryCustomers = await prisma.customer.findMany({
-        where: { salonId, anniversary: { not: null } }
+        where: { cafeId, anniversary: { not: null } }
       });
       for (const customer of anniversaryCustomers) {
         if (!customer.email || !customer.anniversary) continue;
@@ -530,13 +530,13 @@ export const processLifecycleNotifications = async () => {
         const anniversaryStr = `${anniv.getMonth() + 1}-${anniv.getDate()}`;
         if (anniversaryStr !== todayStr) continue;
         const alreadySent = await prisma.auditLog.findFirst({
-          where: { salonId, module: "LIFECYCLE", action: "ANNIVERSARY_EMAIL_SENT", entityId: customer.id,
+          where: { cafeId, module: "LIFECYCLE", action: "ANNIVERSARY_EMAIL_SENT", entityId: customer.id,
             createdAt: { gte: new Date(now.getFullYear(), now.getMonth(), now.getDate()) } }
         });
         if (alreadySent) continue;
-        await attemptCustomerTemplateEmail({ salonId, toEmail: customer.email, templateType: "anniversary_offer_template", context: { customerId: customer.id } }).catch(() => {});
-        await createCustomerNotification({ salonId, customerId: customer.id, title: "💍 Happy Anniversary!", message: "Wishing you a beautiful anniversary! Enjoy a special offer today." }).catch(() => {});
-        await createAuditLog({ salonId, module: "LIFECYCLE", action: "ANNIVERSARY_EMAIL_SENT", entityType: "Customer", entityId: customer.id, summary: "Anniversary offer email sent" }).catch(() => {});
+        await attemptCustomerTemplateEmail({ cafeId, toEmail: customer.email, templateType: "anniversary_offer_template", context: { customerId: customer.id } }).catch(() => {});
+        await createCustomerNotification({ cafeId, customerId: customer.id, title: "💍 Happy Anniversary!", message: "Wishing you a beautiful anniversary! Enjoy a special offer today." }).catch(() => {});
+        await createAuditLog({ cafeId, module: "LIFECYCLE", action: "ANNIVERSARY_EMAIL_SENT", entityType: "Customer", entityId: customer.id, summary: "Anniversary offer email sent" }).catch(() => {});
         results.anniversary++;
       }
     }
@@ -545,19 +545,19 @@ export const processLifecycleNotifications = async () => {
     if (isOn("loyaltyExpiryReminder") && emailEnabled) {
       const expiringIn7Days = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
       const expiringLoyalty = await prisma.loyaltyTransaction.findMany({
-        where: { salonId, type: "EARN", expiresAt: { gte: now, lte: expiringIn7Days } },
+        where: { cafeId, type: "EARN", expiresAt: { gte: now, lte: expiringIn7Days } },
         include: { customer: true }
       });
       for (const txn of expiringLoyalty) {
         if (!txn.customer?.email) continue;
         const alreadySent = await prisma.auditLog.findFirst({
-          where: { salonId, module: "LIFECYCLE", action: "LOYALTY_EXPIRY_SENT", entityId: txn.id,
+          where: { cafeId, module: "LIFECYCLE", action: "LOYALTY_EXPIRY_SENT", entityId: txn.id,
             createdAt: { gte: new Date(now.getTime() - 24 * 60 * 60 * 1000) } }
         });
         if (alreadySent) continue;
-        await attemptCustomerTemplateEmail({ salonId, toEmail: txn.customer.email, templateType: "loyalty_expiry_template", context: { customerId: txn.customerId } }).catch(() => {});
-        await createCustomerNotification({ salonId, customerId: txn.customerId, title: "⚠️ Loyalty Points Expiring", message: `Your loyalty points expire in 7 days. Redeem them now!` }).catch(() => {});
-        await createAuditLog({ salonId, module: "LIFECYCLE", action: "LOYALTY_EXPIRY_SENT", entityType: "LoyaltyTransaction", entityId: txn.id, summary: "Loyalty expiry reminder sent" }).catch(() => {});
+        await attemptCustomerTemplateEmail({ cafeId, toEmail: txn.customer.email, templateType: "loyalty_expiry_template", context: { customerId: txn.customerId } }).catch(() => {});
+        await createCustomerNotification({ cafeId, customerId: txn.customerId, title: "⚠️ Loyalty Points Expiring", message: `Your loyalty points expire in 7 days. Redeem them now!` }).catch(() => {});
+        await createAuditLog({ cafeId, module: "LIFECYCLE", action: "LOYALTY_EXPIRY_SENT", entityType: "LoyaltyTransaction", entityId: txn.id, summary: "Loyalty expiry reminder sent" }).catch(() => {});
         results.loyaltyExpiry++;
       }
     }
@@ -566,19 +566,19 @@ export const processLifecycleNotifications = async () => {
     if (isOn("membershipExpiry") && emailEnabled) {
       const expiringIn3Days = new Date(now.getTime() + 3 * 24 * 60 * 60 * 1000);
       const expiringMemberships = await prisma.customerMembership.findMany({
-        where: { salonId, status: "ACTIVE", endsAt: { gte: now, lte: expiringIn3Days } },
+        where: { cafeId, status: "ACTIVE", endsAt: { gte: now, lte: expiringIn3Days } },
         include: { customer: true, membershipPlan: true }
       });
       for (const mem of expiringMemberships) {
         if (!mem.customer?.email) continue;
         const alreadySent = await prisma.auditLog.findFirst({
-          where: { salonId, module: "LIFECYCLE", action: "MEMBERSHIP_EXPIRY_SENT", entityId: mem.id,
+          where: { cafeId, module: "LIFECYCLE", action: "MEMBERSHIP_EXPIRY_SENT", entityId: mem.id,
             createdAt: { gte: new Date(now.getTime() - 24 * 60 * 60 * 1000) } }
         });
         if (alreadySent) continue;
-        await attemptCustomerTemplateEmail({ salonId, toEmail: mem.customer.email, templateType: "membership_expiry_template", context: { customerId: mem.customerId, customerMembershipId: mem.id } }).catch(() => {});
-        await createCustomerNotification({ salonId, customerId: mem.customerId, title: "⚠️ Membership Expiring Soon", message: `Your "${mem.membershipPlan?.name || 'membership'}" expires in 3 days. Renew now!` }).catch(() => {});
-        await createAuditLog({ salonId, module: "LIFECYCLE", action: "MEMBERSHIP_EXPIRY_SENT", entityType: "CustomerMembership", entityId: mem.id, summary: "Membership expiry reminder sent" }).catch(() => {});
+        await attemptCustomerTemplateEmail({ cafeId, toEmail: mem.customer.email, templateType: "membership_expiry_template", context: { customerId: mem.customerId, customerMembershipId: mem.id } }).catch(() => {});
+        await createCustomerNotification({ cafeId, customerId: mem.customerId, title: "⚠️ Membership Expiring Soon", message: `Your "${mem.membershipPlan?.name || 'membership'}" expires in 3 days. Renew now!` }).catch(() => {});
+        await createAuditLog({ cafeId, module: "LIFECYCLE", action: "MEMBERSHIP_EXPIRY_SENT", entityType: "CustomerMembership", entityId: mem.id, summary: "Membership expiry reminder sent" }).catch(() => {});
         results.membershipExpiry++;
       }
     }
@@ -587,19 +587,19 @@ export const processLifecycleNotifications = async () => {
     if (isOn("packageExpiryReminder") && emailEnabled) {
       const expiringIn3Days = new Date(now.getTime() + 3 * 24 * 60 * 60 * 1000);
       const expiringPackages = await prisma.customerPackage.findMany({
-        where: { salonId, status: "ACTIVE", endsAt: { gte: now, lte: expiringIn3Days } },
+        where: { cafeId, status: "ACTIVE", endsAt: { gte: now, lte: expiringIn3Days } },
         include: { customer: true, package: true }
       });
       for (const pkg of expiringPackages) {
         if (!pkg.customer?.email) continue;
         const alreadySent = await prisma.auditLog.findFirst({
-          where: { salonId, module: "LIFECYCLE", action: "PACKAGE_EXPIRY_SENT", entityId: pkg.id,
+          where: { cafeId, module: "LIFECYCLE", action: "PACKAGE_EXPIRY_SENT", entityId: pkg.id,
             createdAt: { gte: new Date(now.getTime() - 24 * 60 * 60 * 1000) } }
         });
         if (alreadySent) continue;
-        await attemptCustomerTemplateEmail({ salonId, toEmail: pkg.customer.email, templateType: "package_expiry_template", context: { customerId: pkg.customerId, customerPackageId: pkg.id } }).catch(() => {});
-        await createCustomerNotification({ salonId, customerId: pkg.customerId, title: "⚠️ Package Expiring Soon", message: `Your "${pkg.package?.name || 'package'}" expires in 3 days.` }).catch(() => {});
-        await createAuditLog({ salonId, module: "LIFECYCLE", action: "PACKAGE_EXPIRY_SENT", entityType: "CustomerPackage", entityId: pkg.id, summary: "Package expiry reminder sent" }).catch(() => {});
+        await attemptCustomerTemplateEmail({ cafeId, toEmail: pkg.customer.email, templateType: "package_expiry_template", context: { customerId: pkg.customerId, customerPackageId: pkg.id } }).catch(() => {});
+        await createCustomerNotification({ cafeId, customerId: pkg.customerId, title: "⚠️ Package Expiring Soon", message: `Your "${pkg.package?.name || 'package'}" expires in 3 days.` }).catch(() => {});
+        await createAuditLog({ cafeId, module: "LIFECYCLE", action: "PACKAGE_EXPIRY_SENT", entityType: "CustomerPackage", entityId: pkg.id, summary: "Package expiry reminder sent" }).catch(() => {});
         results.packageExpiry++;
       }
     }
@@ -608,20 +608,20 @@ export const processLifecycleNotifications = async () => {
     if (isOn("giftCardExpiryReminder") && emailEnabled) {
       const expiringIn7Days = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
       const expiringGiftCards = await prisma.giftCard.findMany({
-        where: { salonId, isActive: true, expiresAt: { gte: now, lte: expiringIn7Days } },
+        where: { cafeId, isActive: true, expiresAt: { gte: now, lte: expiringIn7Days } },
         include: { issuedToCustomer: true }
       });
       for (const gc of expiringGiftCards) {
         const customer = gc.issuedToCustomer;
         if (!customer?.email) continue;
         const alreadySent = await prisma.auditLog.findFirst({
-          where: { salonId, module: "LIFECYCLE", action: "GIFTCARD_EXPIRY_SENT", entityId: gc.id,
+          where: { cafeId, module: "LIFECYCLE", action: "GIFTCARD_EXPIRY_SENT", entityId: gc.id,
             createdAt: { gte: new Date(now.getTime() - 24 * 60 * 60 * 1000) } }
         });
         if (alreadySent) continue;
-        await attemptCustomerTemplateEmail({ salonId, toEmail: customer.email, templateType: "gift_card_expiry_template", context: { customerId: customer.id, giftCardId: gc.id } }).catch(() => {});
-        await createCustomerNotification({ salonId, customerId: customer.id, title: "🎁 Gift Card Expiring Soon", message: `Your gift card (${gc.code || gc.id}) expires in 7 days. Use it before it expires!` }).catch(() => {});
-        await createAuditLog({ salonId, module: "LIFECYCLE", action: "GIFTCARD_EXPIRY_SENT", entityType: "GiftCard", entityId: gc.id, summary: "Gift card expiry reminder sent" }).catch(() => {});
+        await attemptCustomerTemplateEmail({ cafeId, toEmail: customer.email, templateType: "gift_card_expiry_template", context: { customerId: customer.id, giftCardId: gc.id } }).catch(() => {});
+        await createCustomerNotification({ cafeId, customerId: customer.id, title: "🎁 Gift Card Expiring Soon", message: `Your gift card (${gc.code || gc.id}) expires in 7 days. Use it before it expires!` }).catch(() => {});
+        await createAuditLog({ cafeId, module: "LIFECYCLE", action: "GIFTCARD_EXPIRY_SENT", entityType: "GiftCard", entityId: gc.id, summary: "Gift card expiry reminder sent" }).catch(() => {});
         results.giftCardExpiry++;
       }
     }
@@ -658,8 +658,8 @@ export const processScheduledFollowUps = async () => {
       const customer = entry.customer;
       if (!customer?.email) continue;
 
-      const salonId = customer.salonId;
-      const emailEnabled = await areNotificationEmailsEnabled(salonId).catch(() => false);
+      const cafeId = customer.cafeId;
+      const emailEnabled = await areNotificationEmailsEnabled(cafeId).catch(() => false);
       if (!emailEnabled) continue;
 
       const messageContent = details.message || "Follow-up scheduled by our team.";
@@ -694,26 +694,26 @@ export const processServiceReminders = async () => {
   const now = new Date();
   
   // Get all distinct salonIds that have settings
-  const salonIds = await prisma.salonSetting.findMany({
+  const salonIds = await prisma.cafeSetting.findMany({
     where: { branchId: null },
-    select: { salonId: true }
-  }).then((rows) => rows.map((r) => r.salonId));
+    select: { cafeId: true }
+  }).then((rows) => rows.map((r) => r.cafeId));
 
   const results = { serviceReminders: 0 };
 
-  for (const salonId of salonIds) {
-    const { emailEnabled } = await getNotificationToggles(salonId).catch(() => ({ emailEnabled: false }));
+  for (const cafeId of salonIds) {
+    const { emailEnabled } = await getNotificationToggles(cafeId).catch(() => ({ emailEnabled: false }));
     if (!emailEnabled) continue;
 
     const oneYearAgo = new Date(now.getTime() - 365 * 24 * 60 * 60 * 1000);
 
     const appointmentServices = await prisma.appointmentService.findMany({
       where: {
-        appointment: { salonId, status: "COMPLETED", startAt: { gte: oneYearAgo } },
+        appointment: { cafeId, status: "COMPLETED", startAt: { gte: oneYearAgo } },
         service: { serviceRemainderDays: { gt: 0 } }
       },
       include: {
-        appointment: { include: { customer: true, salon: true } },
+        appointment: { include: { customer: true, cafe: true } },
         service: true
       }
     });
@@ -734,7 +734,7 @@ export const processServiceReminders = async () => {
       ) {
         const alreadySent = await prisma.auditLog.findFirst({
           where: {
-            salonId,
+            cafeId,
             module: "LIFECYCLE",
             action: "SERVICE_REMINDER_SENT",
             entityId: item.id // Tie to AppointmentService item to avoid duplicates per service taken
@@ -744,26 +744,26 @@ export const processServiceReminders = async () => {
         if (alreadySent) continue;
         
         await attemptCustomerTemplateEmail({
-          salonId,
+          cafeId,
           toEmail: item.appointment.customer.email,
           templateType: "service_reminder_template",
           context: {
             customerId: item.appointment.customerId,
             service_name: item.service.name,
             last_appointment_date: apptDate.toISOString().slice(0, 10),
-            salon_name: item.appointment.salon.name
+            salon_name: item.appointment.cafe.name
           }
         }).catch(() => {});
         
         await createCustomerNotification({
-          salonId,
+          cafeId,
           customerId: item.appointment.customerId,
           title: "Service Reminder",
           message: `It's time for your next ${item.service.name}! Book an appointment today.`
         }).catch(() => {});
         
         await createAuditLog({
-          salonId,
+          cafeId,
           module: "LIFECYCLE",
           action: "SERVICE_REMINDER_SENT",
           entityType: "AppointmentService",

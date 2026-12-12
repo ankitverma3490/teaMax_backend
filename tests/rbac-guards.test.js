@@ -13,8 +13,8 @@ const {
   requireCustomerAuth,
   requireFeatureEnabled,
   requireMaintenanceAccess,
-  requireSalonContext,
-  requireSalonPermission,
+  requireCafeContext,
+  requireCafePermission,
   requireSystemRole
 } = await import("../src/middlewares/rbac.js");
 
@@ -29,10 +29,10 @@ const buildOwnerApp = (user) => {
     "/owner/protected",
     requireAuth,
     requireMaintenanceAccess,
-    requireSalonContext,
+    requireCafeContext,
     requireFeatureEnabled("reports"),
-    requireSalonPermission("reports", "view"),
-    (req, res) => res.json({ ok: true, salonId: req.salonId || null })
+    requireCafePermission("reports", "view"),
+    (req, res) => res.json({ ok: true, cafeId: req.cafeId || null })
   );
   return app;
 };
@@ -70,25 +70,25 @@ describe("rbac guards", () => {
     expect(response.body.message).toBe("Unauthorized");
   });
 
-  it("blocks salon users without salon context on owner-style routes", async () => {
+  it("blocks cafe users without cafe context on owner-style routes", async () => {
     const response = await request(buildOwnerApp({
       userId: "user-1",
-      systemRole: "SALON_USER",
+      systemRole: "CAFE_USER",
       featureFlags: { reports: true },
       permissions: { reports: ["view"] }
     })).get("/owner/protected");
 
     expect(response.status).toBe(403);
-    expect(response.body.message).toBe("Salon context required");
+    expect(response.body.message).toBe("Cafe context required");
   });
 
-  it("blocks salon users during maintenance mode on owner-style routes", async () => {
+  it("blocks cafe users during maintenance mode on owner-style routes", async () => {
     prismaMock.globalSetting.findFirst.mockResolvedValue({ maintenanceMode: true });
 
     const response = await request(buildOwnerApp({
       userId: "user-1",
-      salonId: "salon-1",
-      systemRole: "SALON_USER",
+      cafeId: "cafe-1",
+      systemRole: "CAFE_USER",
       featureFlags: { reports: true },
       permissions: { reports: ["view"] }
     })).get("/owner/protected");
@@ -100,8 +100,8 @@ describe("rbac guards", () => {
   it("blocks owner-style routes when the feature is disabled", async () => {
     const response = await request(buildOwnerApp({
       userId: "user-1",
-      salonId: "salon-1",
-      systemRole: "SALON_USER",
+      cafeId: "cafe-1",
+      systemRole: "CAFE_USER",
       featureFlags: { reports: false },
       permissions: { reports: ["view"] }
     })).get("/owner/protected");
@@ -113,8 +113,8 @@ describe("rbac guards", () => {
   it("blocks owner-style routes when the role permission is missing", async () => {
     const response = await request(buildOwnerApp({
       userId: "user-1",
-      salonId: "salon-1",
-      systemRole: "SALON_USER",
+      cafeId: "cafe-1",
+      systemRole: "CAFE_USER",
       featureFlags: { reports: true },
       permissions: { reports: [] }
     })).get("/owner/protected");
@@ -123,12 +123,12 @@ describe("rbac guards", () => {
     expect(response.body.message).toBe("No permission: reports.view");
   });
 
-  it("lets super admins bypass salon-owner feature and permission guards", async () => {
+  it("lets super admins bypass cafe-owner feature and permission guards", async () => {
     prismaMock.globalSetting.findFirst.mockResolvedValue({ maintenanceMode: true });
 
     const response = await request(buildOwnerApp({
       userId: "super-1",
-      salonId: "salon-1",
+      cafeId: "cafe-1",
       systemRole: "SUPER_ADMIN",
       featureFlags: { reports: false },
       permissions: {}
@@ -136,25 +136,25 @@ describe("rbac guards", () => {
 
     expect(response.status).toBe(200);
     expect(response.body.ok).toBe(true);
-    expect(response.body.salonId).toBe("salon-1");
+    expect(response.body.cafeId).toBe("cafe-1");
   });
 
-  it("blocks salon users from super-admin routes", async () => {
+  it("blocks cafe users from super-admin routes", async () => {
     const response = await request(buildSuperAdminApp({
       userId: "user-1",
-      systemRole: "SALON_USER"
+      systemRole: "CAFE_USER"
     })).get("/super-admin/protected");
 
     expect(response.status).toBe(403);
     expect(response.body.message).toBe("Forbidden");
   });
 
-  it("allows customers through customer-only guards and blocks salon users", async () => {
+  it("allows customers through customer-only guards and blocks cafe users", async () => {
     const customerResponse = await request(buildCustomerApp({
       userId: "customer-user-1",
       systemRole: "CUSTOMER",
       customerId: "customer-1",
-      salonId: "salon-1"
+      cafeId: "cafe-1"
     })).get("/customer/protected");
 
     expect(customerResponse.status).toBe(200);
@@ -162,8 +162,8 @@ describe("rbac guards", () => {
 
     const salonUserResponse = await request(buildCustomerApp({
       userId: "user-1",
-      systemRole: "SALON_USER",
-      salonId: "salon-1"
+      systemRole: "CAFE_USER",
+      cafeId: "cafe-1"
     })).get("/customer/protected");
 
     expect(salonUserResponse.status).toBe(403);

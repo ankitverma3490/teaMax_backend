@@ -3,7 +3,7 @@ import request from "supertest";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const prismaMock = {
-  salon: { findMany: vi.fn(), count: vi.fn() },
+  cafe: { findMany: vi.fn(), count: vi.fn() },
   plan: { findMany: vi.fn() },
   subscription: { findMany: vi.fn() },
   payment: { findMany: vi.fn() },
@@ -37,8 +37,8 @@ const buildApp = () => {
 
 describe("super admin filters", () => {
   beforeEach(() => {
-    prismaMock.salon.findMany.mockReset();
-    prismaMock.salon.count.mockReset();
+    prismaMock.cafe.findMany.mockReset();
+    prismaMock.cafe.count.mockReset();
     prismaMock.plan.findMany.mockReset();
     prismaMock.subscription.findMany.mockReset();
     prismaMock.payment.findMany.mockReset();
@@ -47,8 +47,8 @@ describe("super admin filters", () => {
     prismaMock.supportTicket.findMany.mockReset();
     prismaMock.supportTicket.count.mockReset();
 
-    prismaMock.salon.findMany.mockResolvedValue([]);
-    prismaMock.salon.count.mockResolvedValue(0);
+    prismaMock.cafe.findMany.mockResolvedValue([]);
+    prismaMock.cafe.count.mockResolvedValue(0);
     prismaMock.plan.findMany.mockResolvedValue([]);
     prismaMock.subscription.findMany.mockResolvedValue([]);
     prismaMock.payment.findMany.mockResolvedValue([]);
@@ -58,11 +58,11 @@ describe("super admin filters", () => {
     prismaMock.supportTicket.count.mockResolvedValue(0);
   });
 
-  it("passes salon search and status filters to the database query", async () => {
-    const response = await request(buildApp()).get("/super-admin/salons?q=lahore&status=ACTIVE");
+  it("passes cafe search and status filters to the database query", async () => {
+    const response = await request(buildApp()).get("/super-admin/cafes?q=lahore&status=ACTIVE");
 
     expect(response.status).toBe(200);
-    expect(prismaMock.salon.findMany).toHaveBeenCalledWith(expect.objectContaining({
+    expect(prismaMock.cafe.findMany).toHaveBeenCalledWith(expect.objectContaining({
       where: expect.objectContaining({
         status: "ACTIVE",
         OR: expect.arrayContaining([
@@ -82,7 +82,7 @@ describe("super admin filters", () => {
         status: "TRIAL",
         paymentStatus: "PENDING",
         OR: expect.arrayContaining([
-          expect.objectContaining({ salon: { is: { name: { contains: "growth", mode: "insensitive" } } } }),
+          expect.objectContaining({ cafe: { is: { name: { contains: "growth", mode: "insensitive" } } } }),
           expect.objectContaining({ plan: { is: { name: { contains: "growth", mode: "insensitive" } } } })
         ])
       })
@@ -128,8 +128,8 @@ describe("super admin filters", () => {
   });
 
   it("filters super admin audit log feed by query and type", async () => {
-    prismaMock.salon.findMany.mockResolvedValue([
-      { id: "salon-1", name: "Lahore Glow", status: "ACTIVE", createdAt: new Date("2026-01-01T00:00:00Z") }
+    prismaMock.cafe.findMany.mockResolvedValue([
+      { id: "cafe-1", name: "Lahore Glow", status: "ACTIVE", createdAt: new Date("2026-01-01T00:00:00Z") }
     ]);
     prismaMock.subscription.findMany.mockResolvedValue([
       {
@@ -137,7 +137,7 @@ describe("super admin filters", () => {
         status: "ACTIVE",
         paymentStatus: "PAID",
         startsAt: new Date("2026-02-01T00:00:00Z"),
-        salon: { name: "Lahore Glow" },
+        cafe: { name: "Lahore Glow" },
         plan: { name: "Growth" }
       }
     ]);

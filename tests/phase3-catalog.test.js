@@ -21,8 +21,8 @@ const buildApp = () => {
     req.user = {
       userId: "owner-1",
       name: "Owner",
-      systemRole: "SALON_USER",
-      salonId: "salon-1",
+      systemRole: "CAFE_USER",
+      cafeId: "cafe-1",
       featureFlags: {
         digitalCatalog: true
       },
@@ -30,7 +30,7 @@ const buildApp = () => {
         catalog: ["view", "edit"]
       }
     };
-    req.salonId = req.user.salonId;
+    req.cafeId = req.user.cafeId;
     next();
   });
   const router = express.Router();
@@ -68,7 +68,7 @@ describe("phase3 catalog routes", () => {
     expect(response.status).toBe(201);
     expect(prismaMock.catalogSetting.create).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({
-        salonId: "salon-1",
+        cafeId: "cafe-1",
         beforeAfterGallery: gallery
       })
     }));

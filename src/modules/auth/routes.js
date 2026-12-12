@@ -11,7 +11,7 @@ import { runExpiredDemoCleanup } from "../../lib/trialCleanup.js";
 export const authRouter = Router();
 
 const membershipPriority = {
-  SALON_OWNER: 1,
+  CAFE_OWNER: 1,
   ADMIN: 2,
   MANAGER: 3,
   RECEPTIONIST: 4,
@@ -22,24 +22,24 @@ const membershipPriority = {
 
 const sortMemberships = (memberships = []) =>
   [...memberships].sort((left, right) => {
-    const roleDiff = (membershipPriority[left.salonRole] || 99) - (membershipPriority[right.salonRole] || 99);
+    const roleDiff = (membershipPriority[left.cafeRole] || 99) - (membershipPriority[right.cafeRole] || 99);
     if (roleDiff !== 0) return roleDiff;
     return new Date(left.createdAt || 0).getTime() - new Date(right.createdAt || 0).getTime();
   });
 
 authRouter.post("/register", validate(schemas.register), async (req, res) => {
-  const { name, email, password, systemRole = "SALON_USER", salonId } = req.body;
+  const { name, email, password, systemRole = "CAFE_USER", cafeId } = req.body;
   const exists = await prisma.user.findUnique({ where: { email } });
   if (exists) return res.status(400).json({ message: "Email already exists" });
   const passwordHash = await bcrypt.hash(password, 10);
   const user = await prisma.user.create({ data: { name, email, passwordHash, systemRole } });
 
-  if (salonId && systemRole === "SALON_USER") {
-    await prisma.userSalon.create({
+  if (cafeId && systemRole === "CAFE_USER") {
+    await prisma.userCafe.create({
       data: {
         userId: user.id,
-        salonId,
-        salonRole: "SALON_OWNER",
+        cafeId,
+        cafeRole: "CAFE_OWNER",
         permissions: defaultOwnerPermissions
       }
     });
@@ -56,7 +56,7 @@ authRouter.post("/login", validate(schemas.login), async (req, res) => {
     include: {
       memberships: {
         include: {
-          salon: {
+          cafe: {
             select: {
               id: true,
               status: true,
@@ -91,47 +91,47 @@ authRouter.post("/login", validate(schemas.login), async (req, res) => {
     }
   }
 
-  const requestedSalonId = decodedLoginAccess?.salonId || null;
+  const requestedSalonId = decodedLoginAccess?.cafeId || null;
   const activeMemberships = sortMemberships(
-    (user.memberships || []).filter((membership) => membership?.salon?.status !== "SUSPENDED")
+    (user.memberships || []).filter((membership) => membership?.cafe?.status !== "SUSPENDED")
   );
   const membership = requestedSalonId
-    ? activeMemberships.find((item) => item.salonId === requestedSalonId)
+    ? activeMemberships.find((item) => item.cafeId === requestedSalonId)
     : (activeMemberships[0] || null);
 
-  if (membership?.salonId) {
-    await runExpiredDemoCleanup({ actorName: "LOGIN_CHECK", salonId: membership.salonId });
+  if (membership?.cafeId) {
+    await runExpiredDemoCleanup({ actorName: "LOGIN_CHECK", cafeId: membership.cafeId });
   }
   if (user.systemRole !== "SUPER_ADMIN" && !membership) {
-    return res.status(403).json({ message: "No active salon membership is linked to this email." });
+    return res.status(403).json({ message: "No active cafe membership is linked to this email." });
   }
   if (user.isDemoAccount) {
     if (!loginAccessToken) {
       return res.status(403).json({ message: "Use the secure login link sent to your email for this demo account." });
     }
-    if (decodedLoginAccess?.email !== user.email || decodedLoginAccess?.userId !== user.id || decodedLoginAccess?.salonId !== membership?.salonId) {
+    if (decodedLoginAccess?.email !== user.email || decodedLoginAccess?.userId !== user.id || decodedLoginAccess?.cafeId !== membership?.cafeId) {
       return res.status(403).json({ message: "Invalid demo login link." });
     }
   }
-  const [salon, subscription] = membership
+  const [cafe, subscription] = membership
     ? await Promise.all([
-        prisma.salon.findUnique({ where: { id: membership.salonId }, select: { name: true, featureFlags: true } }),
+        prisma.cafe.findUnique({ where: { id: membership.cafeId }, select: { name: true, featureFlags: true } }),
         prisma.subscription.findFirst({
-          where: { salonId: membership.salonId, status: { in: ["ACTIVE", "TRIAL"] } },
+          where: { cafeId: membership.cafeId, status: { in: ["ACTIVE", "TRIAL"] } },
           include: { plan: true },
           orderBy: { endsAt: "desc" }
         })
       ])
     : [null, null];
-  const resolvedSalonId = membership?.salonId || null;
-  const accessToken = signAccessToken({ userId: user.id, salonId: resolvedSalonId });
-  const refreshToken = signRefreshToken({ userId: user.id, salonId: resolvedSalonId });
+  const resolvedSalonId = membership?.cafeId || null;
+  const accessToken = signAccessToken({ userId: user.id, cafeId: resolvedSalonId });
+  const refreshToken = signRefreshToken({ userId: user.id, cafeId: resolvedSalonId });
   const mergedFeatureFlags = {
     ...(subscription?.plan?.featureFlags || {}),
-    ...(salon?.featureFlags || {})
+    ...(cafe?.featureFlags || {})
   };
   const mergedPermissions = membership
-    ? membership.salonRole === "SALON_OWNER"
+    ? membership.cafeRole === "CAFE_OWNER"
       ? { ...defaultOwnerPermissions, ...(membership.permissions || {}) }
       : (membership.permissions || {})
     : null;
@@ -142,9 +142,9 @@ authRouter.post("/login", validate(schemas.login), async (req, res) => {
     user: { id: user.id, name: user.name, systemRole: user.systemRole },
     membership: membership
       ? {
-          salonId: membership.salonId,
-          salonName: salon?.name || membership.salon?.name || null,
-          salonRole: membership.salonRole,
+          cafeId: membership.cafeId,
+          cafeName: cafe?.name || membership.cafe?.name || null,
+          cafeRole: membership.cafeRole,
           branchId: membership.branchId || null,
           permissions: mergedPermissions || {},
           featureFlags: mergedFeatureFlags,
@@ -169,7 +169,7 @@ authRouter.post("/refresh", async (req, res) => {
   const { refreshToken } = req.body;
   try {
     const decoded = verifyRefreshToken(refreshToken);
-    const accessToken = signAccessToken({ userId: decoded.userId, salonId: decoded.salonId || null });
+    const accessToken = signAccessToken({ userId: decoded.userId, cafeId: decoded.cafeId || null });
     return res.json({ accessToken });
   } catch {
     return res.status(401).json({ message: "Invalid refresh token" });
@@ -182,11 +182,11 @@ authRouter.get("/me", async (req, res) => {
   if (!req.user) return res.status(401).json({ message: "Unauthorized" });
   return res.json({
     user: { id: req.user.id, name: req.user.name, systemRole: req.user.systemRole },
-    membership: req.user.salonId
+    membership: req.user.cafeId
       ? {
-          salonId: req.user.salonId,
-          salonName: req.user.salonName || null,
-          salonRole: req.user.salonRole,
+          cafeId: req.user.cafeId,
+          cafeName: req.user.cafeName || null,
+          cafeRole: req.user.cafeRole,
           customRoleId: req.user.customRoleId || null,
           branchId: req.user.branchId || null,
           permissions: req.user.permissions || {},
@@ -204,7 +204,7 @@ authRouter.post("/forgot-password", validate(schemas.forgotPassword), async (req
     include: {
       memberships: {
         include: {
-          salon: true
+          cafe: true
         }
       }
     }

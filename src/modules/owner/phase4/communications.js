@@ -4,20 +4,20 @@ import { buildWhatsAppLink, getCampaignAudience, renderTemplateText } from "../.
 import { dispatchWhatsAppTemplate, sendMetaWhatsAppMessage } from "../../../lib/whatsappService.js";
 import { sendMail } from "../../../lib/mailer.js";
 import { createAuditLog } from "../../../lib/phase4.js";
-import { requireFeatureEnabled, requireSalonPermission } from "../../../middlewares/rbac.js";
+import { requireFeatureEnabled, requireCafePermission } from "../../../middlewares/rbac.js";
 import { schemas, validate } from "../../../middlewares/validate.js";
 
 export const registerCommunicationRoutes = (ownerRouter) => {
   const normalizeChannel = (value) => String(value || "EMAIL").trim().toUpperCase();
   const buildEmailHtml = (message) => `<div style="font-family:Arial,sans-serif;white-space:pre-wrap;">${String(message || "")}</div>`;
 
-  ownerRouter.get("/campaign-templates", requireFeatureEnabled("campaignTemplates"), requireSalonPermission("campaignTemplates", "view"), async (req, res) => {
-    res.json(await prisma.campaignTemplate.findMany({ where: { salonId: req.salonId }, orderBy: { createdAt: "desc" } }));
+  ownerRouter.get("/campaign-templates", requireFeatureEnabled("campaignTemplates"), requireCafePermission("campaignTemplates", "view"), async (req, res) => {
+    res.json(await prisma.campaignTemplate.findMany({ where: { cafeId: req.cafeId }, orderBy: { createdAt: "desc" } }));
   });
-  ownerRouter.post("/campaign-templates", requireFeatureEnabled("campaignTemplates"), requireSalonPermission("campaignTemplates", "create"), validate(schemas.campaignTemplate), async (req, res) => {
+  ownerRouter.post("/campaign-templates", requireFeatureEnabled("campaignTemplates"), requireCafePermission("campaignTemplates", "create"), validate(schemas.campaignTemplate), async (req, res) => {
     res.status(201).json(await prisma.campaignTemplate.create({
       data: {
-        salonId: req.salonId,
+        cafeId: req.cafeId,
         createdByMembershipId: req.user.membershipId || null,
         name: req.body.name,
         title: req.body.title,
@@ -33,8 +33,8 @@ export const registerCommunicationRoutes = (ownerRouter) => {
       }
     }));
   });
-  ownerRouter.patch("/campaign-templates/:id", requireFeatureEnabled("campaignTemplates"), requireSalonPermission("campaignTemplates", "edit"), validate(schemas.campaignTemplate), async (req, res) => {
-    const row = await prisma.campaignTemplate.findFirst({ where: { id: req.params.id, salonId: req.salonId } });
+  ownerRouter.patch("/campaign-templates/:id", requireFeatureEnabled("campaignTemplates"), requireCafePermission("campaignTemplates", "edit"), validate(schemas.campaignTemplate), async (req, res) => {
+    const row = await prisma.campaignTemplate.findFirst({ where: { id: req.params.id, cafeId: req.cafeId } });
     if (!row) return res.status(404).json({ message: "Campaign template not found" });
     res.json(await prisma.campaignTemplate.update({
       where: { id: row.id },
@@ -54,8 +54,8 @@ export const registerCommunicationRoutes = (ownerRouter) => {
     }));
   });
 
-  ownerRouter.get("/campaigns/:id/performance", requireFeatureEnabled("campaignAnalytics"), requireSalonPermission("campaignAnalytics", "view"), async (req, res) => {
-    const campaign = await prisma.campaign.findFirst({ where: { id: req.params.id, salonId: req.salonId }, include: { logs: true, conversions: true } });
+  ownerRouter.get("/campaigns/:id/performance", requireFeatureEnabled("campaignAnalytics"), requireCafePermission("campaignAnalytics", "view"), async (req, res) => {
+    const campaign = await prisma.campaign.findFirst({ where: { id: req.params.id, cafeId: req.cafeId }, include: { logs: true, conversions: true } });
     if (!campaign) return res.status(404).json({ message: "Campaign not found" });
     res.json({
       campaign,
@@ -63,32 +63,32 @@ export const registerCommunicationRoutes = (ownerRouter) => {
       conversionCount: campaign.conversions.length
     });
   });
-  ownerRouter.get("/campaigns/:id/conversions", requireFeatureEnabled("campaignAnalytics"), requireSalonPermission("campaignAnalytics", "view"), async (req, res) => {
-    const rows = await prisma.campaignConversion.findMany({ where: { salonId: req.salonId, campaignId: req.params.id }, include: { customer: true, invoice: true, order: true }, orderBy: { createdAt: "desc" } });
+  ownerRouter.get("/campaigns/:id/conversions", requireFeatureEnabled("campaignAnalytics"), requireCafePermission("campaignAnalytics", "view"), async (req, res) => {
+    const rows = await prisma.campaignConversion.findMany({ where: { cafeId: req.cafeId, campaignId: req.params.id }, include: { customer: true, invoice: true, order: true }, orderBy: { createdAt: "desc" } });
     res.json(rows);
   });
-  ownerRouter.get("/campaigns/:id/roi", requireFeatureEnabled("campaignAnalytics"), requireSalonPermission("campaignAnalytics", "view"), async (req, res) => {
-    const rows = await prisma.campaignConversion.findMany({ where: { salonId: req.salonId, campaignId: req.params.id } });
+  ownerRouter.get("/campaigns/:id/roi", requireFeatureEnabled("campaignAnalytics"), requireCafePermission("campaignAnalytics", "view"), async (req, res) => {
+    const rows = await prisma.campaignConversion.findMany({ where: { cafeId: req.cafeId, campaignId: req.params.id } });
     const revenue = rows.reduce((sum, row) => sum + Number(row.revenueAmount || 0), 0);
     res.json({ campaignId: req.params.id, revenue, conversions: rows.length, roi: revenue });
   });
-  ownerRouter.get("/campaigns/:id/audience", requireFeatureEnabled("campaignAnalytics"), requireSalonPermission("campaignAnalytics", "view"), async (req, res) => {
-    const campaign = await prisma.campaign.findFirst({ where: { id: req.params.id, salonId: req.salonId } });
+  ownerRouter.get("/campaigns/:id/audience", requireFeatureEnabled("campaignAnalytics"), requireCafePermission("campaignAnalytics", "view"), async (req, res) => {
+    const campaign = await prisma.campaign.findFirst({ where: { id: req.params.id, cafeId: req.cafeId } });
     if (!campaign) return res.status(404).json({ message: "Campaign not found" });
-    const audience = await getCampaignAudience(req.salonId, campaign.audienceFilter, campaign.audienceMeta || {});
+    const audience = await getCampaignAudience(req.cafeId, campaign.audienceFilter, campaign.audienceMeta || {});
     res.json({ total: audience.length, rows: audience.slice(0, 100) });
   });
-  ownerRouter.post("/campaigns/:id/link-coupon", requireFeatureEnabled("campaigns"), requireSalonPermission("campaigns", "edit"), validate(schemas.linkCoupon), async (req, res) => {
-    const campaign = await prisma.campaign.findFirst({ where: { id: req.params.id, salonId: req.salonId } });
+  ownerRouter.post("/campaigns/:id/link-coupon", requireFeatureEnabled("campaigns"), requireCafePermission("campaigns", "edit"), validate(schemas.linkCoupon), async (req, res) => {
+    const campaign = await prisma.campaign.findFirst({ where: { id: req.params.id, cafeId: req.cafeId } });
     if (!campaign) return res.status(404).json({ message: "Campaign not found" });
     res.json(await prisma.campaign.update({ where: { id: campaign.id }, data: { linkedCouponId: req.body.couponId } }));
   });
-  ownerRouter.post("/campaigns/:id/upload-to-catalog", requireFeatureEnabled("campaigns"), requireSalonPermission("campaigns", "edit"), async (req, res) => {
-    const campaign = await prisma.campaign.findFirst({ where: { id: req.params.id, salonId: req.salonId } });
+  ownerRouter.post("/campaigns/:id/upload-to-catalog", requireFeatureEnabled("campaigns"), requireCafePermission("campaigns", "edit"), async (req, res) => {
+    const campaign = await prisma.campaign.findFirst({ where: { id: req.params.id, cafeId: req.cafeId } });
     if (!campaign) return res.status(404).json({ message: "Campaign not found" });
     const banner = await prisma.catalogBanner.create({
       data: {
-        salonId: req.salonId,
+        cafeId: req.cafeId,
         title: campaign.name,
         subtitle: campaign.message || null,
         imageUrl: campaign.bannerUrl || null,
@@ -98,14 +98,14 @@ export const registerCommunicationRoutes = (ownerRouter) => {
     res.status(201).json(banner);
   });
 
-  ownerRouter.get("/whatsapp/settings", requireFeatureEnabled("whatsapp"), requireSalonPermission("whatsapp", "view"), async (req, res) => {
+  ownerRouter.get("/whatsapp/settings", requireFeatureEnabled("whatsapp"), requireCafePermission("whatsapp", "view"), async (req, res) => {
     const branchId = req.query.branchId ? String(req.query.branchId) : null;
-    const row = await prisma.whatsAppSetting.findFirst({ where: { salonId: req.salonId, branchId: branchId || null } });
+    const row = await prisma.whatsAppSetting.findFirst({ where: { cafeId: req.cafeId, branchId: branchId || null } });
     res.json(row);
   });
-  ownerRouter.post("/whatsapp/settings", requireFeatureEnabled("whatsapp"), requireSalonPermission("whatsapp", "edit"), validate(schemas.whatsappSettings), async (req, res) => {
+  ownerRouter.post("/whatsapp/settings", requireFeatureEnabled("whatsapp"), requireCafePermission("whatsapp", "edit"), validate(schemas.whatsappSettings), async (req, res) => {
     const branchId = req.body.branchId || null;
-    const existing = await prisma.whatsAppSetting.findFirst({ where: { salonId: req.salonId, branchId } });
+    const existing = await prisma.whatsAppSetting.findFirst({ where: { cafeId: req.cafeId, branchId } });
     const data = {
       providerName: req.body.providerName || null,
       senderName: req.body.senderName || null,
@@ -124,16 +124,16 @@ export const registerCommunicationRoutes = (ownerRouter) => {
     }
     res.json(existing
       ? await prisma.whatsAppSetting.update({ where: { id: existing.id }, data })
-      : await prisma.whatsAppSetting.create({ data: { salonId: req.salonId, branchId, ...data } }));
+      : await prisma.whatsAppSetting.create({ data: { cafeId: req.cafeId, branchId, ...data } }));
   });
 
-  ownerRouter.get("/whatsapp/logs", requireFeatureEnabled("whatsapp"), requireSalonPermission("whatsapp", "view"), async (req, res) => {
+  ownerRouter.get("/whatsapp/logs", requireFeatureEnabled("whatsapp"), requireCafePermission("whatsapp", "view"), async (req, res) => {
     const q = String(req.query.q || "").trim();
     const status = String(req.query.status || "").trim();
     const templateType = String(req.query.templateType || "").trim();
     res.json(await prisma.whatsAppLog.findMany({
       where: {
-        salonId: req.salonId,
+        cafeId: req.cafeId,
         ...(status ? { status } : {}),
         ...(templateType ? { templateType } : {}),
         ...(q ? {
@@ -150,8 +150,8 @@ export const registerCommunicationRoutes = (ownerRouter) => {
       orderBy: { createdAt: "desc" }
     }));
   });
-  ownerRouter.patch("/whatsapp/logs/:id/status", requireFeatureEnabled("whatsapp"), requireSalonPermission("whatsapp", "edit"), validate(schemas.whatsappLogStatus), async (req, res) => {
-    const row = await prisma.whatsAppLog.findFirst({ where: { id: req.params.id, salonId: req.salonId } });
+  ownerRouter.patch("/whatsapp/logs/:id/status", requireFeatureEnabled("whatsapp"), requireCafePermission("whatsapp", "edit"), validate(schemas.whatsappLogStatus), async (req, res) => {
+    const row = await prisma.whatsAppLog.findFirst({ where: { id: req.params.id, cafeId: req.cafeId } });
     if (!row) return res.status(404).json({ message: "WhatsApp log not found" });
     const updated = await prisma.whatsAppLog.update({
       where: { id: row.id },
@@ -165,7 +165,7 @@ export const registerCommunicationRoutes = (ownerRouter) => {
       include: { customer: true, campaign: true }
     });
     await createAuditLog({
-      salonId: req.salonId,
+      cafeId: req.cafeId,
       actorUserId: req.user.userId,
       actorMembershipId: req.user.membershipId,
       module: "WHATSAPP",
@@ -176,8 +176,8 @@ export const registerCommunicationRoutes = (ownerRouter) => {
     });
     res.json(updated);
   });
-  ownerRouter.patch("/whatsapp/logs/:id/reply-placeholder", requireFeatureEnabled("whatsapp"), requireSalonPermission("whatsapp", "edit"), validate(schemas.whatsappReplyPlaceholder), async (req, res) => {
-    const row = await prisma.whatsAppLog.findFirst({ where: { id: req.params.id, salonId: req.salonId } });
+  ownerRouter.patch("/whatsapp/logs/:id/reply-placeholder", requireFeatureEnabled("whatsapp"), requireCafePermission("whatsapp", "edit"), validate(schemas.whatsappReplyPlaceholder), async (req, res) => {
+    const row = await prisma.whatsAppLog.findFirst({ where: { id: req.params.id, cafeId: req.cafeId } });
     if (!row) return res.status(404).json({ message: "WhatsApp log not found" });
     const updated = await prisma.whatsAppLog.update({
       where: { id: row.id },
@@ -193,7 +193,7 @@ export const registerCommunicationRoutes = (ownerRouter) => {
       include: { customer: true, campaign: true }
     });
     await createAuditLog({
-      salonId: req.salonId,
+      cafeId: req.cafeId,
       actorUserId: req.user.userId,
       actorMembershipId: req.user.membershipId,
       module: "WHATSAPP",
@@ -204,13 +204,13 @@ export const registerCommunicationRoutes = (ownerRouter) => {
     });
     res.json(updated);
   });
-  ownerRouter.get("/whatsapp/logs/export.csv", requireFeatureEnabled("whatsapp"), requireSalonPermission("whatsapp", "view"), async (req, res) => {
+  ownerRouter.get("/whatsapp/logs/export.csv", requireFeatureEnabled("whatsapp"), requireCafePermission("whatsapp", "view"), async (req, res) => {
     const q = String(req.query.q || "").trim();
     const status = String(req.query.status || "").trim();
     const templateType = String(req.query.templateType || "").trim();
     const rows = await prisma.whatsAppLog.findMany({
       where: {
-        salonId: req.salonId,
+        cafeId: req.cafeId,
         ...(status ? { status } : {}),
         ...(templateType ? { templateType } : {}),
         ...(q ? {
@@ -234,21 +234,21 @@ export const registerCommunicationRoutes = (ownerRouter) => {
     res.setHeader("Content-Disposition", "attachment; filename=\"whatsapp-logs-export.csv\"");
     res.send(csv);
   });
-  ownerRouter.post("/whatsapp/send-manual", requireFeatureEnabled("whatsapp"), requireSalonPermission("whatsapp", "create"), validate(schemas.whatsappSend), async (req, res) => {
+  ownerRouter.post("/whatsapp/send-manual", requireFeatureEnabled("whatsapp"), requireCafePermission("whatsapp", "create"), validate(schemas.whatsappSend), async (req, res) => {
     const channel = normalizeChannel(req.body.channel);
     const recipient = channel === "EMAIL" ? String(req.body.email || "").trim() : String(req.body.phone || "").trim();
 
     if (channel === "EMAIL") {
       await sendMail({
         to: recipient,
-        subject: req.body.templateType || "Salon Update",
+        subject: req.body.templateType || "Cafe Update",
         html: buildEmailHtml(req.body.message),
         text: req.body.message
       });
     } else {
       if (req.body.templateType) {
         await dispatchWhatsAppTemplate({
-          salonId: req.salonId,
+          cafeId: req.cafeId,
           to: recipient,
           templateType: req.body.templateType,
           contextPayload: { customerId: req.body.customerId }
@@ -258,7 +258,7 @@ export const registerCommunicationRoutes = (ownerRouter) => {
 
     const row = await prisma.whatsAppLog.create({
       data: {
-        salonId: req.salonId,
+        cafeId: req.cafeId,
         customerId: req.body.customerId || null,
         actorMembershipId: req.user.membershipId || null,
         campaignId: req.body.campaignId || null,
@@ -278,7 +278,7 @@ export const registerCommunicationRoutes = (ownerRouter) => {
       }
     });
     await createAuditLog({
-      salonId: req.salonId,
+      cafeId: req.cafeId,
       actorUserId: req.user.userId,
       actorMembershipId: req.user.membershipId,
       module: "WHATSAPP",
@@ -289,9 +289,9 @@ export const registerCommunicationRoutes = (ownerRouter) => {
     });
     res.status(201).json(row);
   });
-  ownerRouter.post("/whatsapp/send-bulk-placeholder", requireFeatureEnabled("whatsapp"), requireSalonPermission("whatsapp", "create"), async (req, res) => {
+  ownerRouter.post("/whatsapp/send-bulk-placeholder", requireFeatureEnabled("whatsapp"), requireCafePermission("whatsapp", "create"), async (req, res) => {
     const channel = normalizeChannel(req.body.channel);
-    const audience = await getCampaignAudience(req.salonId, req.body.audienceFilter || "ALL_CUSTOMERS", req.body.audienceMeta || {});
+    const audience = await getCampaignAudience(req.cafeId, req.body.audienceFilter || "ALL_CUSTOMERS", req.body.audienceMeta || {});
     const eligibleAudience = audience
       .filter((customer) => (channel === "EMAIL" ? customer.email : customer.phone))
       .slice(0, 50);
@@ -301,7 +301,7 @@ export const registerCommunicationRoutes = (ownerRouter) => {
         eligibleAudience.map((customer) =>
           sendMail({
             to: customer.email,
-            subject: req.body.templateType || "Salon Update",
+            subject: req.body.templateType || "Cafe Update",
             html: buildEmailHtml(req.body.message || "Bulk email placeholder"),
             text: req.body.message || "Bulk email placeholder"
           })
@@ -310,7 +310,7 @@ export const registerCommunicationRoutes = (ownerRouter) => {
     }
 
     const rows = eligibleAudience.map((customer) => ({
-      salonId: req.salonId,
+      cafeId: req.cafeId,
       customerId: customer.id,
       actorMembershipId: req.user.membershipId || null,
       phone: channel === "EMAIL" ? customer.email : customer.phone,
@@ -328,13 +328,13 @@ export const registerCommunicationRoutes = (ownerRouter) => {
     if (rows.length) await prisma.whatsAppLog.createMany({ data: rows });
     res.json({ sentCount: rows.length });
   });
-  ownerRouter.get("/whatsapp/automations", requireFeatureEnabled("whatsapp"), requireSalonPermission("whatsapp", "view"), async (req, res) => {
-    res.json(await prisma.whatsAppAutomation.findMany({ where: { salonId: req.salonId }, orderBy: { createdAt: "desc" } }));
+  ownerRouter.get("/whatsapp/automations", requireFeatureEnabled("whatsapp"), requireCafePermission("whatsapp", "view"), async (req, res) => {
+    res.json(await prisma.whatsAppAutomation.findMany({ where: { cafeId: req.cafeId }, orderBy: { createdAt: "desc" } }));
   });
-  ownerRouter.post("/whatsapp/automations", requireFeatureEnabled("whatsapp"), requireSalonPermission("whatsapp", "edit"), validate(schemas.whatsappAutomation), async (req, res) => {
+  ownerRouter.post("/whatsapp/automations", requireFeatureEnabled("whatsapp"), requireCafePermission("whatsapp", "edit"), validate(schemas.whatsappAutomation), async (req, res) => {
     res.status(201).json(await prisma.whatsAppAutomation.create({
       data: {
-        salonId: req.salonId,
+        cafeId: req.cafeId,
         updatedByMembershipId: req.user.membershipId || null,
         eventKey: req.body.eventKey,
         templateType: req.body.templateType,
@@ -346,8 +346,8 @@ export const registerCommunicationRoutes = (ownerRouter) => {
       }
     }));
   });
-  ownerRouter.patch("/whatsapp/automations/:id", requireFeatureEnabled("whatsapp"), requireSalonPermission("whatsapp", "edit"), validate(schemas.whatsappAutomation), async (req, res) => {
-    const row = await prisma.whatsAppAutomation.findFirst({ where: { id: req.params.id, salonId: req.salonId } });
+  ownerRouter.patch("/whatsapp/automations/:id", requireFeatureEnabled("whatsapp"), requireCafePermission("whatsapp", "edit"), validate(schemas.whatsappAutomation), async (req, res) => {
+    const row = await prisma.whatsAppAutomation.findFirst({ where: { id: req.params.id, cafeId: req.cafeId } });
     if (!row) return res.status(404).json({ message: "WhatsApp automation not found" });
     res.json(await prisma.whatsAppAutomation.update({
       where: { id: row.id },

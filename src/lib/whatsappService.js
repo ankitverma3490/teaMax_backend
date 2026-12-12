@@ -4,16 +4,16 @@ import { resolveTemplateContext } from "./phase3.js";
 /**
  * Send a WhatsApp template message using Meta Cloud API.
  */
-export async function sendMetaWhatsAppMessage({ salonId, branchId, to, templateName, components = [], languageCode = "en" }) {
+export async function sendMetaWhatsAppMessage({ cafeId, branchId, to, templateName, components = [], languageCode = "en" }) {
   const settings = await prisma.whatsAppSetting.findFirst({
-    where: { salonId } // ignore branchId for global config fallback
+    where: { cafeId } // ignore branchId for global config fallback
   });
 
   const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID || settings?.phoneNumberId;
   const accessToken = process.env.WHATSAPP_ACCESS_TOKEN || settings?.accessToken;
 
   if (!phoneNumberId || !accessToken) {
-    console.log("WhatsApp Cloud API credentials not configured for salon:", salonId);
+    console.log("WhatsApp Cloud API credentials not configured for cafe:", cafeId);
     return null;
   }
 
@@ -70,12 +70,12 @@ export async function sendMetaWhatsAppMessage({ salonId, branchId, to, templateN
 /**
  * Higher level function to resolve context, build Meta components, and send.
  */
-export async function dispatchWhatsAppTemplate({ salonId, branchId, to, templateType, contextPayload }) {
+export async function dispatchWhatsAppTemplate({ cafeId, branchId, to, templateType, contextPayload }) {
   try {
     if (!to) return null;
 
     const settings = await prisma.whatsAppSetting.findFirst({
-      where: { salonId }
+      where: { cafeId }
     });
 
     let metaTemplateName = templateType;
@@ -87,9 +87,9 @@ export async function dispatchWhatsAppTemplate({ salonId, branchId, to, template
     }
 
     // Resolve standard variables
-    const variables = await resolveTemplateContext(salonId, contextPayload);
+    const variables = await resolveTemplateContext(cafeId, contextPayload);
     const customerName = variables.customer_name || variables.customerName || variables.name || "Valued Customer";
-    const salonName = variables.salon_name || variables.salonName || "Styluxe Unisex Salon Alwal";
+    const cafeName = variables.salon_name || variables.cafeName || "Styluxe Unisex Cafe Alwal";
     const apptDateTime = variables.appointment_date_time || variables.appointmentDateTime || "your scheduled time";
 
     // Clean numeric price formatting
@@ -110,15 +110,15 @@ export async function dispatchWhatsAppTemplate({ salonId, branchId, to, template
     if (metaTemplateName === "appointment_confirmation_sty0110") {
       parameters = [
         { type: "text", parameter_name: "name", text: customerName },
-        { type: "text", parameter_name: "salon_name", text: salonName },
+        { type: "text", parameter_name: "salon_name", text: cafeName },
         { type: "text", parameter_name: "appointment_date_time", text: apptDateTime }
       ];
     } else if (metaTemplateName === "appointment_confirmation") {
       parameters = [
         { type: "text", text: customerName },
-        { type: "text", text: salonName },
+        { type: "text", text: cafeName },
         { type: "text", text: apptDateTime },
-        { type: "text", text: salonName }
+        { type: "text", text: cafeName }
       ];
     } else if (metaTemplateName === "invoice_template_sty0110") {
       parameters = [
@@ -129,7 +129,7 @@ export async function dispatchWhatsAppTemplate({ salonId, branchId, to, template
     } else if (metaTemplateName === "invoice_template" || metaTemplateName === "payment_receipt_template") {
       parameters = [
         { type: "text", text: customerName },
-        { type: "text", text: salonName },
+        { type: "text", text: cafeName },
         { type: "text", text: "₹" },
         { type: "text", text: invoiceAmount },
         { type: "text", text: apptDateTime }
@@ -137,19 +137,19 @@ export async function dispatchWhatsAppTemplate({ salonId, branchId, to, template
     } else if (metaTemplateName === "appointment_reminder_sty0110") {
       parameters = [
         { type: "text", parameter_name: "name", text: customerName },
-        { type: "text", parameter_name: "salon_name", text: salonName },
+        { type: "text", parameter_name: "salon_name", text: cafeName },
         { type: "text", parameter_name: "appointment_date_time", text: apptDateTime }
       ];
     } else if (metaTemplateName === "appointment_reminder") {
       parameters = [
         { type: "text", text: customerName },
-        { type: "text", text: salonName },
+        { type: "text", text: cafeName },
         { type: "text", text: apptDateTime }
       ];
     } else if (metaTemplateName === "appointment_cancel") {
       parameters = [
         { type: "text", text: customerName },
-        { type: "text", text: salonName },
+        { type: "text", text: cafeName },
         { type: "text", text: apptDateTime }
       ];
     } else if (metaTemplateName === "appointment_cancelled_sty0110" || metaTemplateName === "appointment_cancelled") {
@@ -165,7 +165,7 @@ export async function dispatchWhatsAppTemplate({ salonId, branchId, to, template
     } else if (metaTemplateName === "membership_activation_template" || metaTemplateName === "membership_purchase_template") {
       parameters = [
         { type: "text", text: customerName },
-        { type: "text", text: salonName },
+        { type: "text", text: cafeName },
         { type: "text", text: membershipExpiry }
       ];
     } else if (metaTemplateName === "membership_expiry_template_sty0110") {
@@ -176,13 +176,13 @@ export async function dispatchWhatsAppTemplate({ salonId, branchId, to, template
     } else if (metaTemplateName === "package_purchase_template_sty0110") {
       parameters = [
         { type: "text", parameter_name: "customer_name", text: customerName },
-        { type: "text", parameter_name: "salon_name", text: salonName },
+        { type: "text", parameter_name: "salon_name", text: cafeName },
         { type: "text", parameter_name: "package_balance", text: packageBalance }
       ];
     } else if (metaTemplateName === "package_purchase_template") {
       parameters = [
         { type: "text", text: customerName },
-        { type: "text", text: salonName },
+        { type: "text", text: cafeName },
         { type: "text", text: packageBalance }
       ];
     } else if (metaTemplateName === "package_expiry_template_sty0110") {
@@ -193,7 +193,7 @@ export async function dispatchWhatsAppTemplate({ salonId, branchId, to, template
     } else if (metaTemplateName === "customer_welcome") {
       parameters = [
         { type: "text", parameter_name: "name", text: customerName },
-        { type: "text", parameter_name: "salon_name", text: salonName }
+        { type: "text", parameter_name: "salon_name", text: cafeName }
       ];
     } else if (metaTemplateName === "birthday_template") {
       parameters = [
@@ -207,7 +207,7 @@ export async function dispatchWhatsAppTemplate({ salonId, branchId, to, template
       parameters = [
         { type: "text", parameter_name: "name", text: customerName },
         { type: "text", parameter_name: "order_number", text: variables.order_number || "ORD-001" },
-        { type: "text", parameter_name: "salon_name", text: salonName },
+        { type: "text", parameter_name: "salon_name", text: cafeName },
         { type: "text", parameter_name: "order_amount", text: orderAmount }
       ];
     } else if (metaTemplateName === "gmap_review_sty0110") {
@@ -217,7 +217,7 @@ export async function dispatchWhatsAppTemplate({ salonId, branchId, to, template
     } else if (metaTemplateName === "google_review_feedback" || metaTemplateName === "feedback_follow_up" || metaTemplateName === "feedback_request_template") {
       parameters = [
         { type: "text", text: customerName },
-        { type: "text", text: salonName },
+        { type: "text", text: cafeName },
         { type: "text", text: "https://link.styluxe.in/STY0110Review" }
       ];
     }
@@ -225,7 +225,7 @@ export async function dispatchWhatsAppTemplate({ salonId, branchId, to, template
     const components = parameters.length > 0 ? [{ type: "body", parameters }] : [];
 
     return await sendMetaWhatsAppMessage({
-      salonId,
+      cafeId,
       branchId,
       to,
       templateName: metaTemplateName,

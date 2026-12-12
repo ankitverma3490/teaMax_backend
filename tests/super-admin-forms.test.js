@@ -9,7 +9,7 @@ const prismaMock = {
     create: vi.fn(),
     update: vi.fn()
   },
-  salon: {
+  cafe: {
     create: vi.fn(),
     update: vi.fn()
   },
@@ -22,7 +22,7 @@ const prismaMock = {
   user: {
     create: vi.fn()
   },
-  userSalon: {
+  userCafe: {
     create: vi.fn()
   }
 };
@@ -52,32 +52,32 @@ const buildApp = () => {
   return app;
 };
 
-describe("super admin salon and plan forms", () => {
+describe("super admin cafe and plan forms", () => {
   beforeEach(() => {
-    prismaMock.salon.create.mockReset();
-    prismaMock.salon.update.mockReset();
+    prismaMock.cafe.create.mockReset();
+    prismaMock.cafe.update.mockReset();
     prismaMock.plan.create.mockReset();
     prismaMock.subscription.create.mockReset();
     prismaMock.globalSetting.findFirst.mockReset();
     prismaMock.globalSetting.create.mockReset();
     prismaMock.globalSetting.update.mockReset();
     prismaMock.user.create.mockReset();
-    prismaMock.userSalon.create.mockReset();
+    prismaMock.userCafe.create.mockReset();
     prismaMock.$transaction.mockReset();
   });
 
-  it("accepts local testing emails for salon creation", async () => {
+  it("accepts local testing emails for cafe creation", async () => {
     prismaMock.$transaction.mockImplementation(async (callback) => callback(prismaMock));
-    prismaMock.salon.create.mockResolvedValue({
-      id: "salon-1",
+    prismaMock.cafe.create.mockResolvedValue({
+      id: "cafe-1",
       name: "Abcd",
       slug: "test-live",
       email: "abcd@local"
     });
     prismaMock.user.create.mockResolvedValue({ id: "user-1" });
-    prismaMock.userSalon.create.mockResolvedValue({ id: "user-salon-1" });
+    prismaMock.userCafe.create.mockResolvedValue({ id: "user-cafe-1" });
 
-    const response = await request(buildApp()).post("/super-admin/salons").send({
+    const response = await request(buildApp()).post("/super-admin/cafes").send({
       name: "Abcd",
       slug: "test-live",
       businessType: "Spa",
@@ -89,7 +89,7 @@ describe("super admin salon and plan forms", () => {
     });
 
     expect(response.status).toBe(201);
-    expect(prismaMock.salon.create).toHaveBeenCalled();
+    expect(prismaMock.cafe.create).toHaveBeenCalled();
   });
 
   it("returns a clean conflict for duplicate plan names", async () => {
@@ -115,16 +115,16 @@ describe("super admin salon and plan forms", () => {
     expect(response.body.message).toMatch(/already exists/i);
   });
 
-  it("returns a clean conflict for duplicate salon slugs during update", async () => {
-    prismaMock.salon.update.mockRejectedValue({
+  it("returns a clean conflict for duplicate cafe slugs during update", async () => {
+    prismaMock.cafe.update.mockRejectedValue({
       code: "P2002",
       meta: { target: "Salon_slug_key" }
     });
 
-    const response = await request(buildApp()).patch("/super-admin/salons/salon-1").send({
-      name: "Demo Salon",
-      slug: "demo-salon",
-      email: "demo@salon.local",
+    const response = await request(buildApp()).patch("/super-admin/cafes/cafe-1").send({
+      name: "Demo Cafe",
+      slug: "demo-cafe",
+      email: "demo@cafe.local",
       featureFlags: { pos: true }
     });
 
@@ -157,7 +157,7 @@ describe("super admin salon and plan forms", () => {
 
   it("blocks invalid subscription dates before Prisma create runs", async () => {
     const response = await request(buildApp()).post("/super-admin/subscriptions").send({
-      salonId: "salon-1234",
+      cafeId: "cafe-1234",
       planId: "plan-1234",
       status: "ACTIVE",
       paymentStatus: "PAID",

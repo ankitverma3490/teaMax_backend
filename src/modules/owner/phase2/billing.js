@@ -5,20 +5,20 @@ import { prisma } from "../../../lib/prisma.js";
 import { addInvoicePayment, addInvoiceTip, createPosInvoice, generatePaymentLink, getDayClosingSummary, logPaymentLinkPlaceholder, refundInvoice } from "../../../lib/pos.js";
 import { reverseInvoiceLoyalty, createStaffNotification, createCustomerNotification } from "../../../lib/phase4.js";
 import { attachBranchStock, createStockMovement, convertConsumableQty, normalizeBranchId, toAmount } from "../../../lib/phase2.js";
-import { requireFeatureEnabled, requireSalonPermission } from "../../../middlewares/rbac.js";
+import { requireFeatureEnabled, requireCafePermission } from "../../../middlewares/rbac.js";
 import { schemas, validate } from "../../../middlewares/validate.js";
 
-const withBranchFilter = (salonId, branchId, req) => {
-  if (req?.user?.salonRole && req.user.salonRole !== "SALON_OWNER" && req.user.branchId) {
-    return { salonId, branchId: req.user.branchId };
+const withBranchFilter = (cafeId, branchId, req) => {
+  if (req?.user?.cafeRole && req.user.cafeRole !== "CAFE_OWNER" && req.user.branchId) {
+    return { cafeId, branchId: req.user.branchId };
   }
-  return { salonId, ...(branchId ? { branchId } : {}) };
+  return { cafeId, ...(branchId ? { branchId } : {}) };
 };
-const paymentWhere = (salonId, branchId, req) => {
-  const branchFilter = req?.user?.salonRole && req.user.salonRole !== "SALON_OWNER" && req.user.branchId
+const paymentWhere = (cafeId, branchId, req) => {
+  const branchFilter = req?.user?.cafeRole && req.user.cafeRole !== "CAFE_OWNER" && req.user.branchId
     ? { branchId: req.user.branchId }
     : (branchId ? { branchId } : {});
-  return { salonId, invoice: { is: branchFilter } };
+  return { cafeId, invoice: { is: branchFilter } };
 };
 const sendRouteError = (res, error, fallbackMessage) => {
   const status = Number(error?.status || error?.response?.status || 500);
@@ -26,23 +26,23 @@ const sendRouteError = (res, error, fallbackMessage) => {
 };
 
 const attachSalonSettings = async (req, res, next) => {
-  if (!req.salonId) return next();
-  const settings = await prisma.salonSetting.findFirst({ where: { salonId: req.salonId, branchId: null } });
-  req.salonSettings = settings || {};
+  if (!req.cafeId) return next();
+  const settings = await prisma.cafeSetting.findFirst({ where: { cafeId: req.cafeId, branchId: null } });
+  req.cafeSettings = settings || {};
   req.advancedSettings = typeof settings?.advancedSettings === "object" && settings.advancedSettings ? settings.advancedSettings : {};
   next();
 };
 
-const sendInvoiceAutomationEmails = async (salonId, invoice) => {
+const sendInvoiceAutomationEmails = async (cafeId, invoice) => {
   const customerId = invoice?.customerId || null;
   const toEmail = invoice?.customer?.email || "";
   const branchId = invoice?.branchId || null;
 
-  const { isOn, emailEnabled } = await getNotificationToggles(salonId, branchId).catch(() => ({ isOn: () => true, emailEnabled: true }));
+  const { isOn, emailEnabled } = await getNotificationToggles(cafeId, branchId).catch(() => ({ isOn: () => true, emailEnabled: true }));
 
   // Always send invoice template (WhatsApp + Email)
   await attemptCustomerTemplateEmail({
-    salonId,
+    cafeId,
     toEmail,
     templateType: "invoice_template",
     context: { invoiceId: invoice?.id, customerId, phone: invoice?.customer?.phone }
@@ -51,7 +51,7 @@ const sendInvoiceAutomationEmails = async (salonId, invoice) => {
   // If invoice is PAID, automatically dispatch Google Review / Feedback template
   if (invoice?.status === "PAID" && (toEmail || invoice?.customer?.phone)) {
     await attemptCustomerTemplateEmail({
-      salonId,
+      cafeId,
       toEmail,
       templateType: "google_review_feedback",
       context: { invoiceId: invoice?.id, customerId, phone: invoice?.customer?.phone }
@@ -61,8 +61,8 @@ const sendInvoiceAutomationEmails = async (salonId, invoice) => {
   // Owner in-app notification (balanceClearedInvoice toggle)
   if (isOn("balanceClearedInvoice") && invoice?.status === "PAID") {
     await createStaffNotification({
-      salonId,
-      userSalonId: null,
+      cafeId,
+      userCafeId: null,
       title: "Invoice Paid",
       message: `Invoice ${invoice.invoiceNumber || ""} has been fully paid.`,
       type: "INVOICE",
@@ -73,7 +73,7 @@ const sendInvoiceAutomationEmails = async (salonId, invoice) => {
   // Customer in-app notification
   if (customerId) {
     await createCustomerNotification({
-      salonId,
+      cafeId,
       customerId,
       title: "Your Invoice",
       message: `Your invoice ${invoice.invoiceNumber || ""} has been created. Total: ${invoice.total || 0}.`
@@ -83,7 +83,7 @@ const sendInvoiceAutomationEmails = async (salonId, invoice) => {
   if (customerId && invoice?.appointmentId && isOn("appointmentInvoiceLink")) {
     const invoiceLink = `/customer/invoices/${invoice.id}`;
     await createCustomerNotification({
-      salonId,
+      cafeId,
       customerId,
       title: "Appointment invoice ready",
       message: `Your appointment invoice ${invoice.invoiceNumber || ""} is ready to view.`,
@@ -93,7 +93,7 @@ const sendInvoiceAutomationEmails = async (salonId, invoice) => {
 
   if (customerId && invoice?.appointmentId && invoice?.status === "PAID" && isOn("combineFeedbackAndInvoiceSms")) {
     await createCustomerNotification({
-      salonId,
+      cafeId,
       customerId,
       title: "Receipt and feedback",
       message: `Invoice ${invoice.invoiceNumber || ""} is paid. Please review your visit when you have a moment.`,
@@ -101,7 +101,7 @@ const sendInvoiceAutomationEmails = async (salonId, invoice) => {
     }).catch(() => {});
     if (emailEnabled && toEmail && isOn("appointmentFeedbackLink")) {
       await attemptCustomerTemplateEmail({
-        salonId,
+        cafeId,
         toEmail,
         templateType: "feedback_request_template",
         context: { invoiceId: invoice?.id, customerId }
@@ -123,7 +123,7 @@ const sendInvoiceAutomationEmails = async (salonId, invoice) => {
   for (const membership of soldMemberships) {
     if (isOn("membershipPurchase") && emailEnabled) {
       await attemptCustomerTemplateEmail({
-        salonId,
+        cafeId,
         toEmail: membership.customer?.email || toEmail,
         templateType: "membership_purchase_template",
         context: {
@@ -136,7 +136,7 @@ const sendInvoiceAutomationEmails = async (salonId, invoice) => {
     // In-app
     if (isOn("membershipPurchase") && membership.customerId) {
       await createCustomerNotification({
-        salonId,
+        cafeId,
         customerId: membership.customerId,
         title: "Membership Activated",
         message: `Your membership "${membership.membershipPlan?.name || ""}" is now active.`
@@ -147,7 +147,7 @@ const sendInvoiceAutomationEmails = async (salonId, invoice) => {
   for (const customerPackage of soldPackages) {
     if (isOn("packagePurchase") && emailEnabled) {
       await attemptCustomerTemplateEmail({
-        salonId,
+        cafeId,
         toEmail: customerPackage.customer?.email || toEmail,
         templateType: "package_purchase_template",
         context: {
@@ -160,7 +160,7 @@ const sendInvoiceAutomationEmails = async (salonId, invoice) => {
     // In-app
     if (isOn("packagePurchase") && customerPackage.customerId) {
       await createCustomerNotification({
-        salonId,
+        cafeId,
         customerId: customerPackage.customerId,
         title: "Package Activated",
         message: `Your package "${customerPackage.package?.name || ""}" is now active.`
@@ -186,7 +186,7 @@ export const registerBillingRoutes = (ownerRouter) => {
     const params = branchId ? { OR: [{ branchId }, { branchId: null }] } : {};
     const [customers, branches, services, staffUsers, products, memberships, packages, coupons, giftCards, settings] = await Promise.all([
       prisma.customer.findMany({
-        where: { salonId: req.salonId }, 
+        where: { cafeId: req.cafeId }, 
         orderBy: { createdAt: "desc" },
         include: {
           memberships: { 
@@ -204,26 +204,26 @@ export const registerBillingRoutes = (ownerRouter) => {
           }
         }
       }),
-      prisma.branch.findMany({ where: { salonId: req.salonId, isActive: true }, orderBy: { createdAt: "desc" } }),
-      prisma.service.findMany({ where: { salonId: req.salonId, isActive: true, ...params }, include: { category: true, branch: true, consumables: { include: { product: true } } }, orderBy: { createdAt: "desc" } }),
-      prisma.userSalon.findMany({
-        where: { salonId: req.salonId, isArchived: false, ...params },
+      prisma.branch.findMany({ where: { cafeId: req.cafeId, isActive: true }, orderBy: { createdAt: "desc" } }),
+      prisma.service.findMany({ where: { cafeId: req.cafeId, isActive: true, ...params }, include: { category: true, branch: true, consumables: { include: { product: true } } }, orderBy: { createdAt: "desc" } }),
+      prisma.userCafe.findMany({
+        where: { cafeId: req.cafeId, isArchived: false, ...params },
         include: { user: true, branch: true, serviceAssignments: { include: { service: { include: { category: true, branch: true } } } } }
       }),
       prisma.product.findMany({
         where: {
-          salonId: req.salonId,
+          cafeId: req.cafeId,
           isActive: true,
           ...params
         },
         include: { category: true, branch: true },
         orderBy: { createdAt: "desc" }
       }),
-      prisma.membershipPlan.findMany({ where: { salonId: req.salonId, isActive: true }, include: { services: { include: { service: true } } }, orderBy: { createdAt: "desc" } }),
-      prisma.package.findMany({ where: { salonId: req.salonId, isActive: true }, include: { services: { include: { service: true } } }, orderBy: { createdAt: "desc" } }),
+      prisma.membershipPlan.findMany({ where: { cafeId: req.cafeId, isActive: true }, include: { services: { include: { service: true } } }, orderBy: { createdAt: "desc" } }),
+      prisma.package.findMany({ where: { cafeId: req.cafeId, isActive: true }, include: { services: { include: { service: true } } }, orderBy: { createdAt: "desc" } }),
       prisma.coupon.findMany({
         where: {
-          salonId: req.salonId,
+          cafeId: req.cafeId,
           isArchived: false,
           ...(branchId ? { OR: [{ branchId }, { branchId: null }, { branchId: "" }] } : {})
         },
@@ -231,13 +231,13 @@ export const registerBillingRoutes = (ownerRouter) => {
       }),
       prisma.giftCard.findMany({
         where: {
-          salonId: req.salonId,
+          cafeId: req.cafeId,
           isActive: true,
           ...(req.query.customerId ? { OR: [{ issuedToCustomerId: String(req.query.customerId) }, { issuedToCustomerId: null }] } : {})
         },
         orderBy: { createdAt: "desc" }
       }),
-      prisma.salonSetting.findFirst({ where: { salonId: req.salonId, branchId: branchId || null } })
+      prisma.cafeSetting.findFirst({ where: { cafeId: req.cafeId, branchId: branchId || null } })
     ]);
 
     // Fetch advance timeline for all customers
@@ -260,7 +260,7 @@ export const registerBillingRoutes = (ownerRouter) => {
     // AND a payment with mode = 'ADVANCE'. We subtract these to get the remaining available advance.
     const advanceInvoiceIds = new Set(
       (await prisma.invoiceItem.findMany({
-        where: { itemType: "ADVANCE", invoice: { salonId: req.salonId } },
+        where: { itemType: "ADVANCE", invoice: { cafeId: req.cafeId } },
         select: { invoiceId: true }
       })).map(i => i.invoiceId)
     );
@@ -268,7 +268,7 @@ export const registerBillingRoutes = (ownerRouter) => {
     if (advanceInvoiceIds.size > 0) {
       const usedPayments = await prisma.payment.findMany({
         where: {
-          salonId: req.salonId,
+          cafeId: req.cafeId,
           mode: "ADVANCE",
           invoiceId: { notIn: Array.from(advanceInvoiceIds) }
         },
@@ -312,19 +312,19 @@ export const registerBillingRoutes = (ownerRouter) => {
     });
   });
 
-  ownerRouter.post("/pos/invoices", requireFeatureEnabled("pos"), requireSalonPermission("pos", "create"), validate(schemas.invoice), async (req, res) => {
+  ownerRouter.post("/pos/invoices", requireFeatureEnabled("pos"), requireCafePermission("pos", "create"), validate(schemas.invoice), async (req, res) => {
     try {
-      const invoice = await createPosInvoice({ salonId: req.salonId, actorUser: req.user, body: req.body });
-      sendInvoiceAutomationEmails(req.salonId, invoice).catch(err => {
+      const invoice = await createPosInvoice({ cafeId: req.cafeId, actorUser: req.user, body: req.body });
+      sendInvoiceAutomationEmails(req.cafeId, invoice).catch(err => {
         console.error("Failed to send POS invoice automation emails:", err);
       });
       // Send notifications to assigned staff
       if (invoice.items && Array.isArray(invoice.items)) {
-        const staffIds = [...new Set(invoice.items.filter(i => i.staffUserSalonId).map(i => i.staffUserSalonId))];
+        const staffIds = [...new Set(invoice.items.filter(i => i.staffUserCafeId).map(i => i.staffUserCafeId))];
         for (const staffId of staffIds) { console.log("Creating notification for POS staff:", staffId); await 
           createStaffNotification({
-            salonId: req.salonId,
-            userSalonId: staffId,
+            cafeId: req.cafeId,
+            userCafeId: staffId,
             title: "New POS Assignment",
             message: "You have been assigned to a service in a new POS invoice.",
             type: "APPOINTMENT",
@@ -338,19 +338,19 @@ export const registerBillingRoutes = (ownerRouter) => {
     }
   });
 
-  ownerRouter.post("/invoices", requireFeatureEnabled("pos"), requireSalonPermission("pos", "create"), validate(schemas.invoice), async (req, res) => {
+  ownerRouter.post("/invoices", requireFeatureEnabled("pos"), requireCafePermission("pos", "create"), validate(schemas.invoice), async (req, res) => {
     try {
-      const invoice = await createPosInvoice({ salonId: req.salonId, actorUser: req.user, body: req.body });
-      sendInvoiceAutomationEmails(req.salonId, invoice).catch(err => {
+      const invoice = await createPosInvoice({ cafeId: req.cafeId, actorUser: req.user, body: req.body });
+      sendInvoiceAutomationEmails(req.cafeId, invoice).catch(err => {
         console.error("Failed to send invoice automation emails:", err);
       });
       // Send notifications to assigned staff
       if (invoice.items && Array.isArray(invoice.items)) {
-        const staffIds = [...new Set(invoice.items.filter(i => i.staffUserSalonId).map(i => i.staffUserSalonId))];
+        const staffIds = [...new Set(invoice.items.filter(i => i.staffUserCafeId).map(i => i.staffUserCafeId))];
         for (const staffId of staffIds) { console.log("Creating notification for POS staff:", staffId); await 
           createStaffNotification({
-            salonId: req.salonId,
-            userSalonId: staffId,
+            cafeId: req.cafeId,
+            userCafeId: staffId,
             title: "New POS Assignment",
             message: "You have been assigned to a service in a new POS invoice.",
             type: "APPOINTMENT",
@@ -364,7 +364,7 @@ export const registerBillingRoutes = (ownerRouter) => {
     }
   });
 
-  ownerRouter.get("/invoices", requireSalonPermission("invoices", "view"), async (req, res) => {
+  ownerRouter.get("/invoices", requireCafePermission("invoices", "view"), async (req, res) => {
     const branchId = normalizeBranchId(req.query.branchId);
     const q = String(req.query.q || "").trim();
     const status = String(req.query.status || "").trim();
@@ -380,7 +380,7 @@ export const registerBillingRoutes = (ownerRouter) => {
       dateFilter.lte = end;
     }
     const where = {
-      ...withBranchFilter(req.salonId, branchId, req),
+      ...withBranchFilter(req.cafeId, branchId, req),
       ...(status ? { status } : {}),
       ...(Object.keys(dateFilter).length > 0 ? { createdAt: dateFilter } : {}),
       ...(q ? {
@@ -410,7 +410,7 @@ export const registerBillingRoutes = (ownerRouter) => {
   });
 
 
-  ownerRouter.get("/invoices/reports/summary", requireSalonPermission("invoices", "view"), async (req, res) => {
+  ownerRouter.get("/invoices/reports/summary", requireCafePermission("invoices", "view"), async (req, res) => {
     const branchId = normalizeBranchId(req.query.branchId);
     const startDate = req.query.startDate;
     const endDate = req.query.endDate;
@@ -424,7 +424,7 @@ export const registerBillingRoutes = (ownerRouter) => {
     
     const rows = await prisma.invoice.findMany({
       where: {
-        ...withBranchFilter(req.salonId, branchId, req),
+        ...withBranchFilter(req.cafeId, branchId, req),
         ...(Object.keys(dateFilter).length > 0 ? { createdAt: dateFilter } : {})
       },
       select: { status: true }
@@ -440,20 +440,20 @@ export const registerBillingRoutes = (ownerRouter) => {
     });
   });
 
-  ownerRouter.get("/invoices/:id", requireSalonPermission("invoices", "view"), async (req, res) => {
-    const staffBranchFilter = req.user.salonRole !== "SALON_OWNER" && req.user.branchId ? { branchId: req.user.branchId } : {};
+  ownerRouter.get("/invoices/:id", requireCafePermission("invoices", "view"), async (req, res) => {
+    const staffBranchFilter = req.user.cafeRole !== "CAFE_OWNER" && req.user.branchId ? { branchId: req.user.branchId } : {};
     const invoice = await prisma.invoice.findFirst({
-      where: { id: req.params.id, salonId: req.salonId, ...staffBranchFilter },
+      where: { id: req.params.id, cafeId: req.cafeId, ...staffBranchFilter },
       include: { customer: true, items: true, payments: true, branch: true, appointment: true }
     });
     if (!invoice) return res.status(404).json({ message: "Invoice not found" });
     res.json(invoice);
   });
 
-  ownerRouter.patch("/invoices/:id", requireSalonPermission("invoices", "edit"), attachSalonSettings, async (req, res) => {
-    const staffBranchFilter = req.user.salonRole !== "SALON_OWNER" && req.user.branchId ? { branchId: req.user.branchId } : {};
+  ownerRouter.patch("/invoices/:id", requireCafePermission("invoices", "edit"), attachSalonSettings, async (req, res) => {
+    const staffBranchFilter = req.user.cafeRole !== "CAFE_OWNER" && req.user.branchId ? { branchId: req.user.branchId } : {};
     const existingInvoice = await prisma.invoice.findFirst({
-      where: { id: req.params.id, salonId: req.salonId, ...staffBranchFilter },
+      where: { id: req.params.id, cafeId: req.cafeId, ...staffBranchFilter },
       include: {
         items: true,
         payments: true,
@@ -479,7 +479,7 @@ export const registerBillingRoutes = (ownerRouter) => {
         if (rawItem.itemType === "PRODUCT" && !allowEditConsumable) {
           const existingItem = existingInvoice.items.find((i) => i.id === rawItem.id);
           if (existingItem && (rawItem.qty !== undefined && Number(rawItem.qty) !== existingItem.qty)) {
-            return res.status(403).json({ message: "Consumable editing is restricted by salon settings" });
+            return res.status(403).json({ message: "Consumable editing is restricted by cafe settings" });
           }
         }
         const qty = Math.max(1, Number(rawItem?.qty || 1));
@@ -487,7 +487,7 @@ export const registerBillingRoutes = (ownerRouter) => {
         if (!allowPriceEdit) {
           const existingItem = existingInvoice.items.find((i) => i.id === rawItem.id);
           if (existingItem && unitPrice !== toAmount(existingItem.unitPrice)) {
-            return res.status(403).json({ message: "Price edits on the bill are restricted by salon settings" });
+            return res.status(403).json({ message: "Price edits on the bill are restricted by cafe settings" });
           }
         }
         const taxPct = Math.max(0, toAmount(rawItem?.taxPct || 0));
@@ -497,24 +497,24 @@ export const registerBillingRoutes = (ownerRouter) => {
           ? (lineBase * taxPct) / (100 + taxPct)
           : (lineBase * taxPct) / 100;
         let staffName = rawItem?.staffName || null;
-        let staffUserSalonId = rawItem?.staffUserSalonId || rawItem?.staffUserId || null;
+        let staffUserCafeId = rawItem?.staffUserCafeId || rawItem?.staffUserId || null;
 
-        if (staffUserSalonId) {
-          const staffMembership = await prisma.userSalon.findFirst({
-            where: { id: String(staffUserSalonId), salonId: req.salonId },
+        if (staffUserCafeId) {
+          const staffMembership = await prisma.userCafe.findFirst({
+            where: { id: String(staffUserCafeId), cafeId: req.cafeId },
             include: { user: true }
           });
           if (!staffMembership) {
             return res.status(400).json({ message: "Selected staff member is invalid" });
           }
-          staffUserSalonId = staffMembership.id;
+          staffUserCafeId = staffMembership.id;
           staffName = staffMembership.user?.name || staffName;
         }
 
         if (String(rawItem?.itemType) === "PACKAGE" && (rawItem?.isCustom || rawItem?.packageId === "CUSTOM")) {
             const pack = await prisma.package.create({
               data: {
-                salonId: req.salonId,
+                cafeId: req.cafeId,
                 name: String(rawItem?.serviceName || "Custom Package"),
                 price: Math.max(0, toAmount(rawItem?.unitPrice || 0)),
                 totalSessions: Array.isArray(rawItem?.customServices) ? rawItem.customServices.length : 1,
@@ -534,7 +534,7 @@ export const registerBillingRoutes = (ownerRouter) => {
           if (String(rawItem?.itemType) === "MEMBERSHIP" && (rawItem?.isCustom || rawItem?.membershipPlanId === "CUSTOM")) {
             const plan = await prisma.membershipPlan.create({
               data: {
-                salonId: req.salonId,
+                cafeId: req.cafeId,
                 name: String(rawItem?.serviceName || "Custom Membership"),
                 price: Math.max(0, toAmount(rawItem?.unitPrice || 0)),
                 validityDays: Number(rawItem?.validityDays || 30),
@@ -567,7 +567,7 @@ export const registerBillingRoutes = (ownerRouter) => {
           ...(rawItem?.productId ? { product: { connect: { id: String(rawItem.productId) } } } : {}),
           ...(rawItem?.membershipPlanId ? { membershipPlan: { connect: { id: String(rawItem.membershipPlanId) } } } : {}),
           ...(rawItem?.packageId ? { package: { connect: { id: String(rawItem.packageId) } } } : {}),
-          ...(staffUserSalonId ? { staffUserSalon: { connect: { id: staffUserSalonId } } } : {})
+          ...(staffUserCafeId ? { staffUserCafe: { connect: { id: staffUserCafeId } } } : {})
         });
       }
 
@@ -593,7 +593,7 @@ export const registerBillingRoutes = (ownerRouter) => {
         for (const removed of removedItems) {
           if (removed.itemType === "PRODUCT" && removed.productId) {
             await createStockMovement(tx, {
-              salonId: req.salonId,
+              cafeId: req.cafeId,
               branchId: existingInvoice.branchId,
               productId: removed.productId,
               quantity: Number(removed.qty || 1),
@@ -610,7 +610,7 @@ export const registerBillingRoutes = (ownerRouter) => {
               for (const cons of matchedConsumables.length > 0 ? matchedConsumables : svc.consumables.filter(c => c.variation == null)) {
                 const returnQty = convertConsumableQty(Number(cons.reqdQty), cons.product) * Number(removed.qty || 1);
                 await createStockMovement(tx, {
-                  salonId: req.salonId,
+                  cafeId: req.cafeId,
                   branchId: existingInvoice.branchId,
                   productId: cons.productId,
                   quantity: returnQty,
@@ -625,7 +625,7 @@ export const registerBillingRoutes = (ownerRouter) => {
             for (const ci of removedCustomConsumables) {
               if (ci.productId && Number(ci.qty) > 0) {
                 await createStockMovement(tx, {
-                  salonId: req.salonId,
+                  cafeId: req.cafeId,
                   branchId: existingInvoice.branchId,
                   productId: ci.productId,
                   quantity: Number(ci.qty) * Number(removed.qty || 1),
@@ -666,7 +666,7 @@ export const registerBillingRoutes = (ownerRouter) => {
               const newQty = Number(item.qty || 1);
               if (newQty < oldQty) {
                 await createStockMovement(tx, {
-                  salonId: req.salonId,
+                  cafeId: req.cafeId,
                   branchId: existingInvoice.branchId,
                   productId: existingItem.productId,
                   quantity: oldQty - newQty,
@@ -677,7 +677,7 @@ export const registerBillingRoutes = (ownerRouter) => {
                 });
               } else if (newQty > oldQty) {
                 await createStockMovement(tx, {
-                  salonId: req.salonId,
+                  cafeId: req.cafeId,
                   branchId: existingInvoice.branchId,
                   productId: existingItem.productId,
                   quantity: newQty - oldQty,
@@ -700,7 +700,7 @@ export const registerBillingRoutes = (ownerRouter) => {
                     const qtyDiff = convertConsumableQty(rawQtyDiff, cons.product);
                     if (qtyDiff < 0) {
                       await createStockMovement(tx, {
-                        salonId: req.salonId,
+                        cafeId: req.cafeId,
                         branchId: existingInvoice.branchId,
                         productId: cons.productId,
                         quantity: -qtyDiff,
@@ -711,7 +711,7 @@ export const registerBillingRoutes = (ownerRouter) => {
                       });
                     } else if (qtyDiff > 0) {
                       await createStockMovement(tx, {
-                        salonId: req.salonId,
+                        cafeId: req.cafeId,
                         branchId: existingInvoice.branchId,
                         productId: cons.productId,
                         quantity: -qtyDiff,
@@ -739,7 +739,7 @@ export const registerBillingRoutes = (ownerRouter) => {
                 ...(item.product ? { productId: item.product.connect.id } : {}),
                 ...(item.membershipPlan ? { membershipPlanId: item.membershipPlan.connect.id } : {}),
                 ...(item.package ? { packageId: item.package.connect.id } : {}),
-                ...(item.staffUserSalon ? { staffUserSalonId: item.staffUserSalon.connect.id } : {})
+                ...(item.staffUserCafe ? { staffUserCafeId: item.staffUserCafe.connect.id } : {})
               }
             });
             if (item.itemType === "SERVICE" && item.serviceId) {
@@ -754,7 +754,7 @@ export const registerBillingRoutes = (ownerRouter) => {
                   const qtyToDeduct = convertConsumableQty(rawQty, cons.product);
                   if (qtyToDeduct > 0) {
                     await createStockMovement(tx, {
-                      salonId: req.salonId,
+                      cafeId: req.cafeId,
                       branchId: existingInvoice.branchId,
                       productId: cons.productId,
                       quantity: -qtyToDeduct * Number(item.qty || 1),
@@ -772,7 +772,7 @@ export const registerBillingRoutes = (ownerRouter) => {
               for (const ci of customConsumables) {
                 if (ci.productId && Number(ci.qty) > 0) {
                   await createStockMovement(tx, {
-                    salonId: req.salonId,
+                    cafeId: req.cafeId,
                     branchId: existingInvoice.branchId,
                     productId: ci.productId,
                     quantity: -Number(ci.qty) * Number(item.qty || 1),
@@ -818,7 +818,7 @@ export const registerBillingRoutes = (ownerRouter) => {
 
         if (existingInvoice.onlineOrders?.length) {
           await tx.onlineOrder.updateMany({
-            where: { invoiceId: existingInvoice.id, salonId: req.salonId },
+            where: { invoiceId: existingInvoice.id, cafeId: req.cafeId },
             data: {
               subtotal,
               tax,
@@ -841,7 +841,7 @@ export const registerBillingRoutes = (ownerRouter) => {
         const mode = String(payment?.mode || "CASH");
         if (amount <= 0) continue;
         await addInvoicePayment({
-          salonId: req.salonId,
+          cafeId: req.cafeId,
           invoiceId: existingInvoice.id,
           amount,
           mode,
@@ -852,13 +852,13 @@ export const registerBillingRoutes = (ownerRouter) => {
 
       if (additionalPayments.some((payment) => toAmount(payment?.amount || 0) > 0)) {
         finalInvoice = await prisma.invoice.findFirst({
-          where: { id: existingInvoice.id, salonId: req.salonId },
+          where: { id: existingInvoice.id, cafeId: req.cafeId },
           include: { customer: true, items: true, payments: true, branch: true, appointment: true }
         });
       }
 
       if (finalInvoice && (finalInvoice.status === "PAID" || additionalPayments.length > 0)) {
-        sendInvoiceAutomationEmails(req.salonId, finalInvoice).catch((err) => {
+        sendInvoiceAutomationEmails(req.cafeId, finalInvoice).catch((err) => {
           console.error("Failed to send invoice automation emails on invoice patch:", err);
         });
       }
@@ -869,9 +869,9 @@ export const registerBillingRoutes = (ownerRouter) => {
     }
   });
 
-  ownerRouter.patch("/invoices/:id/cancel", requireSalonPermission("invoices", "edit"), async (req, res) => {
-    const staffBranchFilter = req.user.salonRole !== "SALON_OWNER" && req.user.branchId ? { branchId: req.user.branchId } : {};
-    const invoice = await prisma.invoice.findFirst({ where: { id: req.params.id, salonId: req.salonId, ...staffBranchFilter }, include: { payments: true, customer: true, branch: true, items: true } });
+  ownerRouter.patch("/invoices/:id/cancel", requireCafePermission("invoices", "edit"), async (req, res) => {
+    const staffBranchFilter = req.user.cafeRole !== "CAFE_OWNER" && req.user.branchId ? { branchId: req.user.branchId } : {};
+    const invoice = await prisma.invoice.findFirst({ where: { id: req.params.id, cafeId: req.cafeId, ...staffBranchFilter }, include: { payments: true, customer: true, branch: true, items: true } });
     if (!invoice) return res.status(404).json({ message: "Invoice not found" });
     if (invoice.status === "CANCELLED" || invoice.status === "REFUNDED") return res.status(400).json({ message: "Invoice already cancelled or refunded" });
     if (invoice.payments.some((payment) => payment.amount > 0 && payment.type !== "TIP")) return res.status(400).json({ message: "Paid invoice requires refund flow instead of cancel" });
@@ -881,7 +881,7 @@ export const registerBillingRoutes = (ownerRouter) => {
       for (const item of invoice.items) {
         if (item.itemType === "PRODUCT" && item.productId) {
           await createStockMovement(tx, {
-            salonId: req.salonId,
+            cafeId: req.cafeId,
             branchId: invoice.branchId,
             productId: item.productId,
             quantity: Number(item.qty || 1),
@@ -899,7 +899,7 @@ export const registerBillingRoutes = (ownerRouter) => {
               const returnQty = convertConsumableQty(Number(cons.reqdQty), cons.product) * Number(item.qty || 1);
               if (returnQty > 0) {
                 await createStockMovement(tx, {
-                  salonId: req.salonId,
+                  cafeId: req.cafeId,
                   branchId: invoice.branchId,
                   productId: cons.productId,
                   quantity: returnQty,
@@ -915,7 +915,7 @@ export const registerBillingRoutes = (ownerRouter) => {
           for (const ci of customConsumables) {
             if (ci.productId && Number(ci.qty) > 0) {
               await createStockMovement(tx, {
-                salonId: req.salonId,
+                cafeId: req.cafeId,
                 branchId: invoice.branchId,
                 productId: ci.productId,
                 quantity: Number(ci.qty) * Number(item.qty || 1),
@@ -960,7 +960,7 @@ export const registerBillingRoutes = (ownerRouter) => {
         }
         if (redemptions.length > 0) {
           await tx.coupon.update({
-            where: { salonId_code: { salonId: req.salonId, code: invoice.couponCode } },
+            where: { cafeId_code: { cafeId: req.cafeId, code: invoice.couponCode } },
             data: { usageCount: { decrement: redemptions.length } }
           }).catch(() => {});
         }
@@ -968,11 +968,11 @@ export const registerBillingRoutes = (ownerRouter) => {
 
       if (invoice.referralCode && invoice.partnerCreditsEarned) {
         const referralCoupon = await tx.coupon.findFirst({
-          where: { salonId: req.salonId, code: invoice.referralCode, isReferral: true },
+          where: { cafeId: req.cafeId, code: invoice.referralCode, isReferral: true },
         });
         if (referralCoupon && referralCoupon.partnerCustomerId) {
           const wallet = await tx.affiliateCreditWallet.findUnique({
-            where: { salonId_partnerId: { salonId: req.salonId, partnerId: referralCoupon.partnerCustomerId } },
+            where: { cafeId_partnerId: { cafeId: req.cafeId, partnerId: referralCoupon.partnerCustomerId } },
           });
           if (wallet) {
             const creditsToReverse = Number(invoice.partnerCreditsEarned);
@@ -985,7 +985,7 @@ export const registerBillingRoutes = (ownerRouter) => {
                 });
                 await tx.affiliateCreditTransaction.create({
                   data: {
-                    salonId: req.salonId,
+                    cafeId: req.cafeId,
                     walletId: wallet.id,
                     type: "MANUAL_ADJUSTMENT",
                     amount: balanceReduction,
@@ -1016,7 +1016,7 @@ export const registerBillingRoutes = (ownerRouter) => {
         });
         await tx.affiliateCreditTransaction.create({
           data: {
-            salonId: req.salonId,
+            cafeId: req.cafeId,
             walletId: redemption.walletId,
             type: "MANUAL_ADJUSTMENT",
             amount: creditsToRestore,
@@ -1027,7 +1027,7 @@ export const registerBillingRoutes = (ownerRouter) => {
       }
     });
     attemptCustomerTemplateEmail({
-      salonId: req.salonId,
+      cafeId: req.cafeId,
       toEmail: invoice.customer?.email || "",
       templateType: "invoice_cancel_template",
       context: { invoiceId: invoice.id, customerId: invoice.customerId }
@@ -1035,9 +1035,9 @@ export const registerBillingRoutes = (ownerRouter) => {
     res.json({ message: "Invoice cancelled and loyalty points reversed" });
   });
 
-  ownerRouter.patch("/invoices/:id/start", requireSalonPermission("invoices", "edit"), async (req, res) => {
-    const staffBranchFilter = req.user.salonRole !== "SALON_OWNER" && req.user.branchId ? { branchId: req.user.branchId } : {};
-    const invoice = await prisma.invoice.findFirst({ where: { id: req.params.id, salonId: req.salonId, ...staffBranchFilter } });
+  ownerRouter.patch("/invoices/:id/start", requireCafePermission("invoices", "edit"), async (req, res) => {
+    const staffBranchFilter = req.user.cafeRole !== "CAFE_OWNER" && req.user.branchId ? { branchId: req.user.branchId } : {};
+    const invoice = await prisma.invoice.findFirst({ where: { id: req.params.id, cafeId: req.cafeId, ...staffBranchFilter } });
     if (!invoice) return res.status(404).json({ message: "Invoice not found" });
     if (invoice.status !== "DRAFT" && invoice.status !== "UNPAID") return res.status(400).json({ message: "Only draft or unpaid invoices can be started" });
     const updated = await prisma.invoice.update({ where: { id: invoice.id }, data: { status: "STARTED", startedAt: new Date() } });
@@ -1047,10 +1047,10 @@ export const registerBillingRoutes = (ownerRouter) => {
     res.json(updated);
   });
 
-  ownerRouter.patch("/invoices/:id/complete", requireSalonPermission("invoices", "edit"), async (req, res) => {
-    const staffBranchFilter = req.user.salonRole !== "SALON_OWNER" && req.user.branchId ? { branchId: req.user.branchId } : {};
+  ownerRouter.patch("/invoices/:id/complete", requireCafePermission("invoices", "edit"), async (req, res) => {
+    const staffBranchFilter = req.user.cafeRole !== "CAFE_OWNER" && req.user.branchId ? { branchId: req.user.branchId } : {};
     const invoice = await prisma.invoice.findFirst({
-      where: { id: req.params.id, salonId: req.salonId, ...staffBranchFilter },
+      where: { id: req.params.id, cafeId: req.cafeId, ...staffBranchFilter },
       include: { items: true, payments: true, customer: true, branch: true }
     });
     if (!invoice) return res.status(404).json({ message: "Invoice not found" });
@@ -1065,7 +1065,7 @@ export const registerBillingRoutes = (ownerRouter) => {
 
       if (balanceAmount > 0) {
         await addInvoicePayment({
-          salonId: req.salonId,
+          cafeId: req.cafeId,
           invoiceId: invoice.id,
           amount: balanceAmount,
           mode: req.body?.mode || "CASH",
@@ -1091,7 +1091,7 @@ export const registerBillingRoutes = (ownerRouter) => {
                 const qtyToDeduct = convertConsumableQty(rawQty, cons.product);
                 if (qtyToDeduct > 0) {
                   await createStockMovement(tx, {
-                    salonId: req.salonId,
+                    cafeId: req.cafeId,
                     branchId: invoice.branchId || null,
                     productId: cons.productId,
                     quantity: -qtyToDeduct * Number(item.qty || 1),
@@ -1110,7 +1110,7 @@ export const registerBillingRoutes = (ownerRouter) => {
               for (const ci of customConsumables) {
                 if (ci.productId && Number(ci.qty) > 0) {
                   await createStockMovement(tx, {
-                    salonId: req.salonId,
+                    cafeId: req.cafeId,
                     branchId: invoice.branchId || null,
                     productId: ci.productId,
                     quantity: -Number(ci.qty) * Number(item.qty || 1),
@@ -1133,11 +1133,11 @@ export const registerBillingRoutes = (ownerRouter) => {
       }
 
       const finalInvoice = await prisma.invoice.findFirst({
-        where: { id: invoice.id, salonId: req.salonId },
+        where: { id: invoice.id, cafeId: req.cafeId },
         include: { customer: true, items: true, payments: true, branch: true, appointment: true }
       });
 
-      sendInvoiceAutomationEmails(req.salonId, finalInvoice).catch(() => {});
+      sendInvoiceAutomationEmails(req.cafeId, finalInvoice).catch(() => {});
 
       res.json(finalInvoice);
     } catch (error) {
@@ -1145,24 +1145,24 @@ export const registerBillingRoutes = (ownerRouter) => {
     }
   });
 
-  ownerRouter.get("/invoices/active-by-customer/:customerId", requireSalonPermission("invoices", "view"), async (req, res) => {
-    const staffBranchFilter = req.user.salonRole !== "SALON_OWNER" && req.user.branchId ? { branchId: req.user.branchId } : {};
+  ownerRouter.get("/invoices/active-by-customer/:customerId", requireCafePermission("invoices", "view"), async (req, res) => {
+    const staffBranchFilter = req.user.cafeRole !== "CAFE_OWNER" && req.user.branchId ? { branchId: req.user.branchId } : {};
     const invoices = await prisma.invoice.findMany({
-      where: { salonId: req.salonId, customerId: req.params.customerId, status: "STARTED", ...staffBranchFilter },
+      where: { cafeId: req.cafeId, customerId: req.params.customerId, status: "STARTED", ...staffBranchFilter },
       include: { items: true, appointment: true },
       orderBy: { createdAt: "desc" }
     });
     res.json(invoices);
   });
 
-  ownerRouter.post("/payments", requireSalonPermission("payments", "create"), validate(schemas.payment), async (req, res) => {
-    const staffBranchFilter = req.user.salonRole !== "SALON_OWNER" && req.user.branchId ? { branchId: req.user.branchId } : {};
+  ownerRouter.post("/payments", requireCafePermission("payments", "create"), validate(schemas.payment), async (req, res) => {
+    const staffBranchFilter = req.user.cafeRole !== "CAFE_OWNER" && req.user.branchId ? { branchId: req.user.branchId } : {};
     const preCheck = await prisma.invoice.findFirst({
-      where: { id: req.body.invoiceId, salonId: req.salonId, ...staffBranchFilter }
+      where: { id: req.body.invoiceId, cafeId: req.cafeId, ...staffBranchFilter }
     });
     if (!preCheck) return res.status(404).json({ message: "Invoice not found" });
     const payment = await addInvoicePayment({
-      salonId: req.salonId,
+      cafeId: req.cafeId,
       invoiceId: req.body.invoiceId,
       amount: req.body.amount,
       mode: req.body.mode,
@@ -1170,11 +1170,11 @@ export const registerBillingRoutes = (ownerRouter) => {
       actorUser: req.user
     });
     const invoice = await prisma.invoice.findFirst({
-      where: { id: req.body.invoiceId, salonId: req.salonId },
+      where: { id: req.body.invoiceId, cafeId: req.cafeId },
       include: { customer: true, branch: true }
     });
     attemptCustomerTemplateEmail({
-      salonId: req.salonId,
+      cafeId: req.cafeId,
       toEmail: invoice?.customer?.email || "",
       templateType: "payment_receipt_template",
       context: { invoiceId: invoice?.id, customerId: invoice?.customerId }
@@ -1182,16 +1182,16 @@ export const registerBillingRoutes = (ownerRouter) => {
     res.status(201).json(payment);
   });
 
-  ownerRouter.post("/payments/refund", requireSalonPermission("payments", "edit"), validate(schemas.refundPayment), async (req, res) => {
+  ownerRouter.post("/payments/refund", requireCafePermission("payments", "edit"), validate(schemas.refundPayment), async (req, res) => {
     const invoice = await refundInvoice({
-      salonId: req.salonId,
+      cafeId: req.cafeId,
       invoiceId: req.body.invoiceId,
       amount: req.body.amount,
       note: req.body.note,
       actorUser: req.user
     });
     attemptCustomerTemplateEmail({
-      salonId: req.salonId,
+      cafeId: req.cafeId,
       toEmail: invoice?.customer?.email || "",
       templateType: "invoice_refund_template",
       context: { invoiceId: invoice?.id, customerId: invoice?.customerId }
@@ -1199,7 +1199,7 @@ export const registerBillingRoutes = (ownerRouter) => {
     res.json(invoice);
   });
 
-  ownerRouter.get("/payments", requireSalonPermission("payments", "view"), async (req, res) => {
+  ownerRouter.get("/payments", requireCafePermission("payments", "view"), async (req, res) => {
     const branchId = normalizeBranchId(req.query.branchId);
     const q = String(req.query.q || "").trim();
     const mode = String(req.query.mode || "").trim();
@@ -1207,7 +1207,7 @@ export const registerBillingRoutes = (ownerRouter) => {
     const take = Math.min(Number(req.query.take) || 100, 500);
     const skip = Number(req.query.skip) || 0;
     const where = {
-      ...paymentWhere(req.salonId, branchId, req),
+      ...paymentWhere(req.cafeId, branchId, req),
       ...(mode ? { mode } : {}),
       ...(type ? { type } : {}),
       ...(q ? {
@@ -1231,9 +1231,9 @@ export const registerBillingRoutes = (ownerRouter) => {
     res.json({ data: result, total });
   });
 
-  ownerRouter.post("/invoices/:id/payment-link", requireSalonPermission("payments", "edit"), validate(schemas.paymentLink), async (req, res) => {
+  ownerRouter.post("/invoices/:id/payment-link", requireCafePermission("payments", "edit"), validate(schemas.paymentLink), async (req, res) => {
     const invoice = await generatePaymentLink({
-      salonId: req.salonId,
+      cafeId: req.cafeId,
       invoiceId: req.params.id,
       expiresAt: req.body.expiresAt,
       gatewayName: req.body.gatewayName,
@@ -1248,10 +1248,10 @@ export const registerBillingRoutes = (ownerRouter) => {
     });
   });
 
-  ownerRouter.post("/invoices/:id/payment-link/log", requireSalonPermission("payments", "edit"), validate(schemas.paymentLinkLog), async (req, res) => {
+  ownerRouter.post("/invoices/:id/payment-link/log", requireCafePermission("payments", "edit"), validate(schemas.paymentLinkLog), async (req, res) => {
     try {
       const paymentLog = await logPaymentLinkPlaceholder({
-        salonId: req.salonId,
+        cafeId: req.cafeId,
         invoiceId: req.params.id,
         status: req.body.status,
         note: req.body.note,
@@ -1263,9 +1263,9 @@ export const registerBillingRoutes = (ownerRouter) => {
     }
   });
 
-  ownerRouter.post("/invoices/:id/payment-reminder", requireSalonPermission("payments", "edit"), async (req, res) => {
+  ownerRouter.post("/invoices/:id/payment-reminder", requireCafePermission("payments", "edit"), async (req, res) => {
     const invoice = await prisma.invoice.findFirst({
-      where: { id: req.params.id, salonId: req.salonId },
+      where: { id: req.params.id, cafeId: req.cafeId },
       include: { customer: true, branch: true }
     });
     if (!invoice) return res.status(404).json({ message: "Invoice not found" });
@@ -1277,7 +1277,7 @@ export const registerBillingRoutes = (ownerRouter) => {
       }
     });
     attemptCustomerTemplateEmail({
-      salonId: req.salonId,
+      cafeId: req.cafeId,
       toEmail: invoice.customer?.email || "",
       templateType: "invoice_template",
       context: { invoiceId: invoice.id, customerId: invoice.customerId }
@@ -1291,9 +1291,9 @@ export const registerBillingRoutes = (ownerRouter) => {
   });
 
 
-  ownerRouter.get("/pos/day-closing", requireFeatureEnabled("pos"), requireSalonPermission("payments", "view"), async (req, res) => {
+  ownerRouter.get("/pos/day-closing", requireFeatureEnabled("pos"), requireCafePermission("payments", "view"), async (req, res) => {
     const branchId = normalizeBranchId(req.query.branchId);
-    res.json(await getDayClosingSummary({ salonId: req.salonId, branchId, date: req.query.date ? String(req.query.date) : undefined }));
+    res.json(await getDayClosingSummary({ cafeId: req.cafeId, branchId, date: req.query.date ? String(req.query.date) : undefined }));
   });
 
 const escapeHtml = (str) => {
@@ -1316,38 +1316,38 @@ const pdfSafe = (str) => {
   return String(str).replace(/[^\x20-\x7E\xA0-\xFF]/g, "?");
 };
 
-  ownerRouter.get("/invoices/:id/receipt", requireSalonPermission("invoices", "view"), async (req, res) => {
+  ownerRouter.get("/invoices/:id/receipt", requireCafePermission("invoices", "view"), async (req, res) => {
     const inv = await prisma.invoice.findFirst({
-      where: { id: req.params.id, salonId: req.salonId },
-      include: { customer: true, items: true, payments: true, branch: true, salon: true }
+      where: { id: req.params.id, cafeId: req.cafeId },
+      include: { customer: true, items: true, payments: true, branch: true, cafe: true }
     });
     if (!inv) return res.status(404).json({ message: "Invoice not found" });
-    const settings = await prisma.salonSetting.findFirst({ where: { salonId: req.salonId, branchId: inv.branchId || null } });
-    const globalSettings2 = inv.branchId ? await prisma.salonSetting.findFirst({ where: { salonId: req.salonId, branchId: null } }) : null;
+    const settings = await prisma.cafeSetting.findFirst({ where: { cafeId: req.cafeId, branchId: inv.branchId || null } });
+    const globalSettings2 = inv.branchId ? await prisma.cafeSetting.findFirst({ where: { cafeId: req.cafeId, branchId: null } }) : null;
     
     let customSalonName = "";
     let customSalonPhone = "";
     let customSalonAddress = "";
-    if (settings?.advancedSettings?.genericSettings?.salonName) {
-      customSalonName = settings.advancedSettings.genericSettings.salonName;
-    } else if (globalSettings2?.advancedSettings?.genericSettings?.salonName) {
-      customSalonName = globalSettings2.advancedSettings.genericSettings.salonName;
+    if (settings?.advancedSettings?.genericSettings?.cafeName) {
+      customSalonName = settings.advancedSettings.genericSettings.cafeName;
+    } else if (globalSettings2?.advancedSettings?.genericSettings?.cafeName) {
+      customSalonName = globalSettings2.advancedSettings.genericSettings.cafeName;
     }
-    if (settings?.advancedSettings?.genericSettings?.salonPhone) {
-      customSalonPhone = settings.advancedSettings.genericSettings.salonPhone;
-    } else if (globalSettings2?.advancedSettings?.genericSettings?.salonPhone) {
-      customSalonPhone = globalSettings2.advancedSettings.genericSettings.salonPhone;
+    if (settings?.advancedSettings?.genericSettings?.cafePhone) {
+      customSalonPhone = settings.advancedSettings.genericSettings.cafePhone;
+    } else if (globalSettings2?.advancedSettings?.genericSettings?.cafePhone) {
+      customSalonPhone = globalSettings2.advancedSettings.genericSettings.cafePhone;
     }
-    if (settings?.advancedSettings?.genericSettings?.salonAddress) {
-      customSalonAddress = settings.advancedSettings.genericSettings.salonAddress;
-    } else if (globalSettings2?.advancedSettings?.genericSettings?.salonAddress) {
-      customSalonAddress = globalSettings2.advancedSettings.genericSettings.salonAddress;
+    if (settings?.advancedSettings?.genericSettings?.cafeAddress) {
+      customSalonAddress = settings.advancedSettings.genericSettings.cafeAddress;
+    } else if (globalSettings2?.advancedSettings?.genericSettings?.cafeAddress) {
+      customSalonAddress = globalSettings2.advancedSettings.genericSettings.cafeAddress;
     }
     
     const footer = settings?.invoiceFooter || "Thank you for visiting.";
-    const salonName = customSalonName || inv.salon?.name || inv.branch?.name || "My Salon";
-    const salonPhone = sanitizeInvoicePhone(customSalonPhone || inv.branch?.phone || inv.salon?.phone || "");
-    const salonAddress = inv.branch?.address || customSalonAddress || inv.salon?.address || "";
+    const cafeName = customSalonName || inv.cafe?.name || inv.branch?.name || "My Cafe";
+    const cafePhone = sanitizeInvoicePhone(customSalonPhone || inv.branch?.phone || inv.cafe?.phone || "");
+    const cafeAddress = inv.branch?.address || customSalonAddress || inv.cafe?.address || "";
     const fmt = (n) => Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
     const items = inv.items.map((item) => {
@@ -1392,9 +1392,9 @@ const pdfSafe = (str) => {
 <div style="width:380px;max-width:100%;background:#fff;border-radius:16px;box-shadow:0 25px 60px -12px rgba(0,0,0,0.35);overflow:hidden;">
   <div style="padding:0 24px 24px;">
     <div style="text-align:center;padding:20px 0 4px;">
-      <div style="font-size:26px;font-weight:900;letter-spacing:3px;color:#0f172a;">${escapeHtml(salonName.toUpperCase())}</div>
+      <div style="font-size:26px;font-weight:900;letter-spacing:3px;color:#0f172a;">${escapeHtml(cafeName.toUpperCase())}</div>
       <div style="font-size:9px;letter-spacing:3.5px;color:#94a3b8;margin-top:4px;text-transform:uppercase;font-weight:600;">Hair &middot; Lifestyle &middot; Care</div>
-      ${salonAddress || salonPhone ? `<div style="font-size:11px;color:#64748b;margin-top:6px;line-height:1.6;">${[salonAddress, salonPhone ? `Phone: ${salonPhone}` : null].filter(Boolean).map(escapeHtml).join('<br>')}</div>` : ""}
+      ${cafeAddress || cafePhone ? `<div style="font-size:11px;color:#64748b;margin-top:6px;line-height:1.6;">${[cafeAddress, cafePhone ? `Phone: ${cafePhone}` : null].filter(Boolean).map(escapeHtml).join('<br>')}</div>` : ""}
     </div>
     <div style="border-top:1px dashed #cbd5e1;margin:14px 0;"></div>
     <div style="display:grid;grid-template-columns:auto 1fr;gap:6px 12px;font-size:12px;">
@@ -1434,34 +1434,34 @@ const pdfSafe = (str) => {
     res.send(html);
   });
 
-  ownerRouter.get("/invoices/:id/pdf", requireSalonPermission("invoices", "view"), async (req, res) => {
+  ownerRouter.get("/invoices/:id/pdf", requireCafePermission("invoices", "view"), async (req, res) => {
     try {
     const inv = await prisma.invoice.findFirst({
-      where: { id: req.params.id, salonId: req.salonId },
-      include: { items: true, payments: true, customer: true, branch: true, salon: true }
+      where: { id: req.params.id, cafeId: req.cafeId },
+      include: { items: true, payments: true, customer: true, branch: true, cafe: true }
     });
     if (!inv) return res.status(404).json({ error: "Invoice not found" });
 
-    const globalSettings = await prisma.salonSetting.findFirst({ where: { salonId: req.salonId, branchId: null } });
-    const branchSettings = inv.branchId ? await prisma.salonSetting.findFirst({ where: { salonId: req.salonId, branchId: inv.branchId } }) : null;
+    const globalSettings = await prisma.cafeSetting.findFirst({ where: { cafeId: req.cafeId, branchId: null } });
+    const branchSettings = inv.branchId ? await prisma.cafeSetting.findFirst({ where: { cafeId: req.cafeId, branchId: inv.branchId } }) : null;
     let customSalonName = "";
     let customSalonPhone = "";
     let customSalonAddress = "";
     const advSettings = branchSettings?.advancedSettings?.genericSettings || globalSettings?.advancedSettings?.genericSettings || {};
-    if (branchSettings?.advancedSettings?.genericSettings?.salonName) {
-      customSalonName = branchSettings.advancedSettings.genericSettings.salonName;
-    } else if (globalSettings?.advancedSettings?.genericSettings?.salonName) {
-      customSalonName = globalSettings.advancedSettings.genericSettings.salonName;
+    if (branchSettings?.advancedSettings?.genericSettings?.cafeName) {
+      customSalonName = branchSettings.advancedSettings.genericSettings.cafeName;
+    } else if (globalSettings?.advancedSettings?.genericSettings?.cafeName) {
+      customSalonName = globalSettings.advancedSettings.genericSettings.cafeName;
     }
-    if (branchSettings?.advancedSettings?.genericSettings?.salonPhone) {
-      customSalonPhone = branchSettings.advancedSettings.genericSettings.salonPhone;
-    } else if (globalSettings?.advancedSettings?.genericSettings?.salonPhone) {
-      customSalonPhone = globalSettings.advancedSettings.genericSettings.salonPhone;
+    if (branchSettings?.advancedSettings?.genericSettings?.cafePhone) {
+      customSalonPhone = branchSettings.advancedSettings.genericSettings.cafePhone;
+    } else if (globalSettings?.advancedSettings?.genericSettings?.cafePhone) {
+      customSalonPhone = globalSettings.advancedSettings.genericSettings.cafePhone;
     }
-    if (branchSettings?.advancedSettings?.genericSettings?.salonAddress) {
-      customSalonAddress = branchSettings.advancedSettings.genericSettings.salonAddress;
-    } else if (globalSettings?.advancedSettings?.genericSettings?.salonAddress) {
-      customSalonAddress = globalSettings.advancedSettings.genericSettings.salonAddress;
+    if (branchSettings?.advancedSettings?.genericSettings?.cafeAddress) {
+      customSalonAddress = branchSettings.advancedSettings.genericSettings.cafeAddress;
+    } else if (globalSettings?.advancedSettings?.genericSettings?.cafeAddress) {
+      customSalonAddress = globalSettings.advancedSettings.genericSettings.cafeAddress;
     }
 
     const width = 380;
@@ -1476,12 +1476,12 @@ const pdfSafe = (str) => {
       pdf.on("error", reject);
     });
 
-    const salonName = customSalonName || inv.salon?.name || "My Salon";
+    const cafeName = customSalonName || inv.cafe?.name || "My Cafe";
     const branchName = inv.branch?.name || "";
-    const brandName = salonName.toUpperCase();
-    const phone = sanitizeInvoicePhone(customSalonPhone || inv.branch?.phone || inv.salon?.phone || "");
-    const salonAddress = inv.branch?.address || customSalonAddress || inv.salon?.address || "";
-    const currencyCode = inv.salon?.currency || "INR";
+    const brandName = cafeName.toUpperCase();
+    const phone = sanitizeInvoicePhone(customSalonPhone || inv.branch?.phone || inv.cafe?.phone || "");
+    const cafeAddress = inv.branch?.address || customSalonAddress || inv.cafe?.address || "";
+    const currencyCode = inv.cafe?.currency || "INR";
 
     const getCurrencySymbol = (code) => {
       switch (code.toUpperCase()) {
@@ -1542,8 +1542,8 @@ const pdfSafe = (str) => {
     y = pdf.y + 4;
     pdf.font('Helvetica').fontSize(10).text('HAIR - LIFESTYLE - CARE', { align: 'center', width: contentWidth });
     y = pdf.y + 6;
-    if (salonAddress) {
-      pdf.font('Helvetica').fontSize(10).text(pdfSafe(salonAddress), { align: 'center', width: contentWidth });
+    if (cafeAddress) {
+      pdf.font('Helvetica').fontSize(10).text(pdfSafe(cafeAddress), { align: 'center', width: contentWidth });
       y = pdf.y + 2;
     }
     if (phone) {
@@ -1736,8 +1736,8 @@ const pdfSafe = (str) => {
   });
 
   // ── Advance Payments ──────────────────────────────────────────────────
-  ownerRouter.get("/customers/:id/advance-payments", requireSalonPermission("customers", "view"), async (req, res) => {
-    const customer = await prisma.customer.findFirst({ where: { id: req.params.id, salonId: req.salonId } });
+  ownerRouter.get("/customers/:id/advance-payments", requireCafePermission("customers", "view"), async (req, res) => {
+    const customer = await prisma.customer.findFirst({ where: { id: req.params.id, cafeId: req.cafeId } });
     if (!customer) return res.status(404).json({ message: "Customer not found" });
     const entries = await prisma.customerTimeline.findMany({
       where: { customerId: req.params.id, eventType: "ADVANCE_PAYMENT" },
@@ -1760,14 +1760,14 @@ const pdfSafe = (str) => {
     res.json(mapped);
   });
 
-  ownerRouter.post("/advance-payments", requireSalonPermission("customers", "edit"), async (req, res) => {
+  ownerRouter.post("/advance-payments", requireCafePermission("customers", "edit"), async (req, res) => {
     try {
     const { customerId, amount, mode, remark } = req.body;
-    const branchId = req.user.salonRole !== "SALON_OWNER" && req.user.branchId ? req.user.branchId : (req.body.branchId || null);
+    const branchId = req.user.cafeRole !== "CAFE_OWNER" && req.user.branchId ? req.user.branchId : (req.body.branchId || null);
     if (!customerId || !amount || Number(amount) <= 0) {
       return res.status(400).json({ message: "Customer and a positive amount are required" });
     }
-    const customer = await prisma.customer.findFirst({ where: { id: customerId, salonId: req.salonId } });
+    const customer = await prisma.customer.findFirst({ where: { id: customerId, cafeId: req.cafeId } });
     if (!customer) return res.status(404).json({ message: "Customer not found" });
 
     const numericAmount = Number(amount);
@@ -1777,14 +1777,14 @@ const pdfSafe = (str) => {
 
     // Generate unique invoice number
     const dateKey = new Date().toISOString().slice(0, 10).replace(/-/g, "");
-    const countToday = await prisma.invoice.count({ where: { salonId: req.salonId, invoiceNumber: { startsWith: `INV-${dateKey}-` } } });
+    const countToday = await prisma.invoice.count({ where: { cafeId: req.cafeId, invoiceNumber: { startsWith: `INV-${dateKey}-` } } });
     const invoiceNumber = `INV-${dateKey}-${String(countToday + 1).padStart(4, "0")}`;
 
     // Create invoice + payment + timeline entry in a single transaction
     const result = await prisma.$transaction(async (tx) => {
       const invoice = await tx.invoice.create({
         data: {
-          salonId: req.salonId,
+          cafeId: req.cafeId,
           ...(branchId ? { branchId } : {}),
           customerId,
           invoiceNumber,
@@ -1808,7 +1808,7 @@ const pdfSafe = (str) => {
           },
           payments: {
             create: [{
-              salonId: req.salonId,
+              cafeId: req.cafeId,
               amount: numericAmount,
               mode: paymentMode,
               type: "ADVANCE",
@@ -1839,9 +1839,9 @@ const pdfSafe = (str) => {
     }
   });
 
-  ownerRouter.get("/advance-payments", requireSalonPermission("customers", "view"), async (req, res) => {
+  ownerRouter.get("/advance-payments", requireCafePermission("customers", "view"), async (req, res) => {
     const customerIds = await prisma.customer.findMany({
-      where: { salonId: req.salonId },
+      where: { cafeId: req.cafeId },
       select: { id: true }
     });
     const ids = customerIds.map(c => c.id);
@@ -1867,11 +1867,11 @@ const pdfSafe = (str) => {
   });
 
   // Customer Packages for POS redemption
-  ownerRouter.get("/customers/:id/packages", requireSalonPermission("pos", "view"), async (req, res) => {
-    const customer = await prisma.customer.findFirst({ where: { id: req.params.id, salonId: req.salonId } });
+  ownerRouter.get("/customers/:id/packages", requireCafePermission("pos", "view"), async (req, res) => {
+    const customer = await prisma.customer.findFirst({ where: { id: req.params.id, cafeId: req.cafeId } });
     if (!customer) return res.status(404).json({ message: "Customer not found" });
     const packages = await prisma.customerPackage.findMany({
-      where: { salonId: req.salonId, customerId: req.params.id },
+      where: { cafeId: req.cafeId, customerId: req.params.id },
       include: {
         package: { include: { services: { include: { service: true } } } },
         usageLogs: true,
@@ -1901,12 +1901,12 @@ const pdfSafe = (str) => {
   });
 
   // Gift Card Validation for POS redemption
-  ownerRouter.post("/gift-cards/validate", requireSalonPermission("pos", "view"), async (req, res) => {
+  ownerRouter.post("/gift-cards/validate", requireCafePermission("pos", "view"), async (req, res) => {
     const { code, customerId } = req.body;
     if (!code) return res.status(400).json({ message: "Gift card code is required" });
     const giftCard = await prisma.giftCard.findFirst({
       where: {
-        salonId: req.salonId, code: String(code).trim(), isActive: true,
+        cafeId: req.cafeId, code: String(code).trim(), isActive: true,
         ...(customerId ? { OR: [{ issuedToCustomerId: customerId }, { issuedToCustomerId: null }] } : {})
       }
     });
@@ -1927,13 +1927,13 @@ const pdfSafe = (str) => {
   });
 
   // Add Tip to existing invoice
-  ownerRouter.post("/invoices/:id/tip", requireSalonPermission("pos", "edit"), async (req, res) => {
+  ownerRouter.post("/invoices/:id/tip", requireCafePermission("pos", "edit"), async (req, res) => {
     try {
       const { amount, mode, staffId, note } = req.body;
       if (!amount || Number(amount) <= 0) return res.status(400).json({ message: "Tip amount must be greater than zero" });
       const tipNote = staffId ? `staffId:${staffId}|${note || "Tip"}` : (note || "Tip");
       const payment = await addInvoiceTip({
-        salonId: req.salonId,
+        cafeId: req.cafeId,
         invoiceId: req.params.id,
         amount: Number(amount),
         mode: mode || "CASH",
@@ -1948,15 +1948,15 @@ const pdfSafe = (str) => {
   });
 
   // Apply Gift Card to existing invoice
-  ownerRouter.post("/invoices/:id/apply-gift-card", requireSalonPermission("pos", "edit"), async (req, res) => {
+  ownerRouter.post("/invoices/:id/apply-gift-card", requireCafePermission("pos", "edit"), async (req, res) => {
     const { giftCardCode } = req.body;
     if (!giftCardCode) return res.status(400).json({ message: "Gift card code is required" });
     
-    const invoice = await prisma.invoice.findFirst({ where: { id: req.params.id, salonId: req.salonId } });
+    const invoice = await prisma.invoice.findFirst({ where: { id: req.params.id, cafeId: req.cafeId } });
     if (!invoice) return res.status(404).json({ message: "Invoice not found" });
     
     const giftCard = await prisma.giftCard.findFirst({
-      where: { salonId: req.salonId, code: String(giftCardCode).trim(), isActive: true }
+      where: { cafeId: req.cafeId, code: String(giftCardCode).trim(), isActive: true }
     });
     if (!giftCard) return res.status(404).json({ message: "Gift card not found" });
     if (giftCard.expiresAt && new Date(giftCard.expiresAt) < new Date()) {
@@ -1972,7 +1972,7 @@ const pdfSafe = (str) => {
     const result = await prisma.$transaction(async (tx) => {
       const payment = await tx.payment.create({
         data: {
-          salonId: req.salonId,
+          cafeId: req.cafeId,
           invoiceId: invoice.id,
           amount: applyAmount,
           mode: "WALLET",
@@ -1997,7 +1997,7 @@ const pdfSafe = (str) => {
       
       await tx.giftCardRedemption.create({
         data: {
-          salonId: req.salonId,
+          cafeId: req.cafeId,
           giftCardId: giftCard.id,
           customerId: invoice.customerId,
           invoiceId: invoice.id,

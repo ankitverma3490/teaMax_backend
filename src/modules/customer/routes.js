@@ -11,44 +11,44 @@ import { buildCatalogLink } from "../../lib/phase3.js";
 
 export const customerRouter = Router();
 
-const getCustomerPortalContext = async (salonId) => {
-  const [salon, catalogSetting] = await Promise.all([
-    prisma.salon.findUnique({
-      where: { id: salonId },
+const getCustomerPortalContext = async (cafeId) => {
+  const [cafe, catalogSetting] = await Promise.all([
+    prisma.cafe.findUnique({
+      where: { id: cafeId },
       select: { id: true, name: true, slug: true }
     }),
     prisma.catalogSetting.findFirst({
-      where: { salonId, branchId: null },
+      where: { cafeId, branchId: null },
       select: { customSlug: true }
     })
   ]);
 
-  if (!salon) return null;
-  const storefrontSlug = catalogSetting?.customSlug || salon.slug;
+  if (!cafe) return null;
+  const storefrontSlug = catalogSetting?.customSlug || cafe.slug;
   return {
-    salonId: salon.id,
-    salonName: salon.name,
-    salonSlug: salon.slug,
+    cafeId: cafe.id,
+    cafeName: cafe.name,
+    cafeSlug: cafe.slug,
     storefrontSlug,
     catalogLink: buildCatalogLink(storefrontSlug)
   };
 };
 
-const ensureCustomerPortalEnabledBySalonId = async (salonId) => {
-  const [salon, subscription] = await Promise.all([
-    prisma.salon.findUnique({ where: { id: salonId }, select: { featureFlags: true } }),
+const ensureCustomerPortalEnabledBySalonId = async (cafeId) => {
+  const [cafe, subscription] = await Promise.all([
+    prisma.cafe.findUnique({ where: { id: cafeId }, select: { featureFlags: true } }),
     prisma.subscription.findFirst({
-      where: { salonId, status: { in: ["ACTIVE", "TRIAL"] } },
+      where: { cafeId, status: { in: ["ACTIVE", "TRIAL"] } },
       include: { plan: true },
       orderBy: { endsAt: "desc" }
     })
   ]);
   const mergedFeatureFlags = {
     ...(subscription?.plan?.featureFlags || {}),
-    ...(salon?.featureFlags || {})
+    ...(cafe?.featureFlags || {})
   };
   if (mergedFeatureFlags.customerPortal === false) {
-    const error = new Error("Customer portal is disabled for this salon");
+    const error = new Error("Customer portal is disabled for this cafe");
     error.status = 403;
     throw error;
   }
@@ -57,7 +57,7 @@ const ensureCustomerPortalEnabledBySalonId = async (salonId) => {
 
 const requireCustomerPortalEnabled = async (req, res, next) => {
   try {
-    await ensureCustomerPortalEnabledBySalonId(req.user.salonId);
+    await ensureCustomerPortalEnabledBySalonId(req.user.cafeId);
     next();
   } catch (error) {
     return res.status(error.status || 500).json({ message: error.message || "Customer portal unavailable" });
@@ -72,16 +72,16 @@ const includeOrder = {
 };
 
 customerRouter.post("/register", validate(schemas.customerRegister), asyncHandler(async (req, res) => {
-  const salon = await prisma.salon.findUnique({ where: { slug: req.body.salonSlug } });
-  if (!salon) return res.status(404).json({ message: "Salon not found" });
-  await ensureCustomerPortalEnabledBySalonId(salon.id);
+  const cafe = await prisma.cafe.findUnique({ where: { slug: req.body.cafeSlug } });
+  if (!cafe) return res.status(404).json({ message: "Cafe not found" });
+  await ensureCustomerPortalEnabledBySalonId(cafe.id);
   const email = req.body.email || `${req.body.phone.replace(/[^\d]/g, "")}@customer.local`;
   const existingUser = await prisma.user.findUnique({ where: { email } });
   if (existingUser) return res.status(400).json({ message: "Customer account already exists for this email/phone" });
 
   const existingCustomer = await prisma.customer.findFirst({
     where: {
-      salonId: salon.id,
+      cafeId: cafe.id,
       OR: [{ phone: req.body.phone }, ...(req.body.email ? [{ email: req.body.email }] : [])]
     }
   });
@@ -103,7 +103,7 @@ customerRouter.post("/register", validate(schemas.customerRegister), asyncHandle
       })
     : await prisma.customer.create({
         data: {
-          salonId: salon.id,
+          cafeId: cafe.id,
           userId: user.id,
           name: req.body.name,
           phone: req.body.phone,
@@ -116,20 +116,20 @@ customerRouter.post("/register", validate(schemas.customerRegister), asyncHandle
 }));
 
 customerRouter.post("/login", validate(schemas.customerLogin), asyncHandler(async (req, res) => {
-  const salon = await prisma.salon.findUnique({ where: { slug: req.body.salonSlug } });
-  if (!salon) return res.status(404).json({ message: "Salon not found" });
-  await ensureCustomerPortalEnabledBySalonId(salon.id);
+  const cafe = await prisma.cafe.findUnique({ where: { slug: req.body.cafeSlug } });
+  if (!cafe) return res.status(404).json({ message: "Cafe not found" });
+  await ensureCustomerPortalEnabledBySalonId(cafe.id);
 
   const customer = await prisma.customer.findFirst({
     where: {
-      salonId: salon.id,
+      cafeId: cafe.id,
       user: {
         email: req.body.emailOrPhone
       }
     },
     include: { user: true }
   }) || await prisma.customer.findFirst({
-    where: { salonId: salon.id, phone: req.body.emailOrPhone },
+    where: { cafeId: cafe.id, phone: req.body.emailOrPhone },
     include: { user: true }
   });
 
@@ -137,9 +137,9 @@ customerRouter.post("/login", validate(schemas.customerLogin), asyncHandler(asyn
   const ok = await bcrypt.compare(req.body.password, customer.user.passwordHash);
   if (!ok) return res.status(401).json({ message: "Invalid credentials" });
 
-  const accessToken = signAccessToken({ userId: customer.user.id, salonId: salon.id });
-  const refreshToken = signRefreshToken({ userId: customer.user.id, salonId: salon.id });
-  const portalContext = await getCustomerPortalContext(salon.id);
+  const accessToken = signAccessToken({ userId: customer.user.id, cafeId: cafe.id });
+  const refreshToken = signRefreshToken({ userId: customer.user.id, cafeId: cafe.id });
+  const portalContext = await getCustomerPortalContext(cafe.id);
   res.json({
     accessToken,
     refreshToken,
@@ -154,8 +154,8 @@ customerRouter.post("/logout", requireCustomerAuth, requireCustomerPortalEnabled
 
 customerRouter.get("/profile", requireCustomerAuth, requireCustomerPortalEnabled, asyncHandler(async (req, res) => {
   const [customer, portalContext] = await Promise.all([
-    prisma.customer.findFirst({ where: { id: req.user.customerId, salonId: req.user.salonId } }),
-    getCustomerPortalContext(req.user.salonId)
+    prisma.customer.findFirst({ where: { id: req.user.customerId, cafeId: req.user.cafeId } }),
+    getCustomerPortalContext(req.user.cafeId)
   ]);
   res.json({ ...(customer || {}), portalContext });
 }));
@@ -175,22 +175,22 @@ customerRouter.patch("/profile", requireCustomerAuth, requireCustomerPortalEnabl
 
 customerRouter.get("/appointments", requireCustomerAuth, requireCustomerPortalEnabled, asyncHandler(async (req, res) => {
   res.json(await prisma.appointment.findMany({
-    where: { salonId: req.user.salonId, customerId: req.user.customerId },
-    include: { branch: true, items: { include: { service: true, assignedStaff: { include: { userSalon: { include: { user: true } } } } } } },
+    where: { cafeId: req.user.cafeId, customerId: req.user.customerId },
+    include: { branch: true, items: { include: { service: true, assignedStaff: { include: { userCafe: { include: { user: true } } } } } } },
     orderBy: { startAt: "desc" }
   }));
 }));
 customerRouter.get("/appointments/:id", requireCustomerAuth, requireCustomerPortalEnabled, asyncHandler(async (req, res) => {
   const row = await prisma.appointment.findFirst({
-    where: { id: req.params.id, salonId: req.user.salonId, customerId: req.user.customerId },
-    include: { branch: true, items: { include: { service: true, assignedStaff: { include: { userSalon: { include: { user: true } } } } } }, logs: true }
+    where: { id: req.params.id, cafeId: req.user.cafeId, customerId: req.user.customerId },
+    include: { branch: true, items: { include: { service: true, assignedStaff: { include: { userCafe: { include: { user: true } } } } } }, logs: true }
   });
   if (!row) return res.status(404).json({ message: "Appointment not found" });
   res.json(row);
 }));
 customerRouter.patch("/appointments/:id/reschedule", requireCustomerAuth, requireCustomerPortalEnabled, validate(schemas.customerReschedule), asyncHandler(async (req, res) => {
   const row = await prisma.appointment.findFirst({
-    where: { id: req.params.id, salonId: req.user.salonId, customerId: req.user.customerId },
+    where: { id: req.params.id, cafeId: req.user.cafeId, customerId: req.user.customerId },
     include: {
       items: {
         include: {
@@ -204,19 +204,19 @@ customerRouter.patch("/appointments/:id/reschedule", requireCustomerAuth, requir
   if (["COMPLETED", "IN_PROGRESS", "CANCELLED", "NO_SHOW"].includes(row.status)) {
     return res.status(400).json({ message: `Cannot reschedule an appointment with status ${row.status}` });
   }
-  const setting = await prisma.salonSetting.findFirst({ where: { salonId: req.user.salonId, branchId: row.branchId } }) || await prisma.salonSetting.findFirst({ where: { salonId: req.user.salonId, branchId: null } });
+  const setting = await prisma.cafeSetting.findFirst({ where: { cafeId: req.user.cafeId, branchId: row.branchId } }) || await prisma.cafeSetting.findFirst({ where: { cafeId: req.user.cafeId, branchId: null } });
   if (setting?.cancellationPolicy && String(setting.cancellationPolicy).toLowerCase().includes("no reschedule")) {
-    return res.status(400).json({ message: "Salon booking rules do not allow customer reschedule." });
+    return res.status(400).json({ message: "Cafe booking rules do not allow customer reschedule." });
   }
 
   for (const item of row.items) {
-    const staffMembershipIds = item.assignedStaff.map((assignment) => assignment.userSalonId);
+    const staffMembershipIds = item.assignedStaff.map((assignment) => assignment.userCafeId);
     for (const staffMembershipId of staffMembershipIds) {
-      await ensureScopedStaffMembership(req.user.salonId, staffMembershipId);
+      await ensureScopedStaffMembership(req.user.cafeId, staffMembershipId);
     }
     if (staffMembershipIds.length) {
       await checkStaffAvailability({
-        salonId: req.user.salonId,
+        cafeId: req.user.cafeId,
         branchId: row.branchId,
         staffMembershipIds,
         startAt: req.body.startAt,
@@ -241,7 +241,7 @@ customerRouter.patch("/appointments/:id/reschedule", requireCustomerAuth, requir
   res.json(updated);
 }));
 customerRouter.patch("/appointments/:id/cancel", requireCustomerAuth, requireCustomerPortalEnabled, validate(schemas.customerCancel), asyncHandler(async (req, res) => {
-  const row = await prisma.appointment.findFirst({ where: { id: req.params.id, salonId: req.user.salonId, customerId: req.user.customerId } });
+  const row = await prisma.appointment.findFirst({ where: { id: req.params.id, cafeId: req.user.cafeId, customerId: req.user.customerId } });
   if (!row) return res.status(404).json({ message: "Appointment not found" });
   // Only allow cancellation of appointments that are not yet completed, in-progress, or already cancelled
   if (["COMPLETED", "IN_PROGRESS", "CANCELLED", "NO_SHOW"].includes(row.status)) {
@@ -253,30 +253,30 @@ customerRouter.patch("/appointments/:id/cancel", requireCustomerAuth, requireCus
 }));
 
 customerRouter.get("/invoices", requireCustomerAuth, requireCustomerPortalEnabled, asyncHandler(async (req, res) => {
-  res.json(await prisma.invoice.findMany({ where: { salonId: req.user.salonId, customerId: req.user.customerId }, include: { branch: true, payments: true, items: true }, orderBy: { createdAt: "desc" } }));
+  res.json(await prisma.invoice.findMany({ where: { cafeId: req.user.cafeId, customerId: req.user.customerId }, include: { branch: true, payments: true, items: true }, orderBy: { createdAt: "desc" } }));
 }));
 customerRouter.get("/invoices/:id", requireCustomerAuth, requireCustomerPortalEnabled, asyncHandler(async (req, res) => {
-  const row = await prisma.invoice.findFirst({ where: { id: req.params.id, salonId: req.user.salonId, customerId: req.user.customerId }, include: { branch: true, payments: true, items: true } });
+  const row = await prisma.invoice.findFirst({ where: { id: req.params.id, cafeId: req.user.cafeId, customerId: req.user.customerId }, include: { branch: true, payments: true, items: true } });
   if (!row) return res.status(404).json({ message: "Invoice not found" });
   res.json(row);
 }));
 
 customerRouter.get("/packages", requireCustomerAuth, requireCustomerPortalEnabled, asyncHandler(async (req, res) => {
-  res.json(await prisma.customerPackage.findMany({ where: { salonId: req.user.salonId, customerId: req.user.customerId }, include: { package: true, usageLogs: true }, orderBy: { createdAt: "desc" } }));
+  res.json(await prisma.customerPackage.findMany({ where: { cafeId: req.user.cafeId, customerId: req.user.customerId }, include: { package: true, usageLogs: true }, orderBy: { createdAt: "desc" } }));
 }));
 customerRouter.get("/memberships", requireCustomerAuth, requireCustomerPortalEnabled, asyncHandler(async (req, res) => {
-  res.json(await prisma.customerMembership.findMany({ where: { salonId: req.user.salonId, customerId: req.user.customerId }, include: { membershipPlan: true, usageLogs: true }, orderBy: { createdAt: "desc" } }));
+  res.json(await prisma.customerMembership.findMany({ where: { cafeId: req.user.cafeId, customerId: req.user.customerId }, include: { membershipPlan: true, usageLogs: true }, orderBy: { createdAt: "desc" } }));
 }));
 customerRouter.get("/loyalty", requireCustomerAuth, requireCustomerPortalEnabled, asyncHandler(async (req, res) => {
   const [row, transactions, rule] = await Promise.all([
     prisma.customer.findUnique({ where: { id: req.user.customerId } }),
     prisma.loyaltyTransaction.findMany({
-      where: { salonId: req.user.salonId, customerId: req.user.customerId },
+      where: { cafeId: req.user.cafeId, customerId: req.user.customerId },
       include: { invoice: true, order: true },
       orderBy: { createdAt: "desc" }
     }),
     prisma.loyaltyRule.findFirst({
-      where: { salonId: req.user.salonId, isActive: true },
+      where: { cafeId: req.user.cafeId, isActive: true },
       orderBy: { updatedAt: "desc" }
     })
   ]);
@@ -290,16 +290,16 @@ customerRouter.get("/loyalty", requireCustomerAuth, requireCustomerPortalEnabled
 }));
 
 customerRouter.get("/orders", requireCustomerAuth, requireCustomerPortalEnabled, asyncHandler(async (req, res) => {
-  res.json(await prisma.onlineOrder.findMany({ where: { salonId: req.user.salonId, customerId: req.user.customerId }, include: includeOrder, orderBy: { createdAt: "desc" } }));
+  res.json(await prisma.onlineOrder.findMany({ where: { cafeId: req.user.cafeId, customerId: req.user.customerId }, include: includeOrder, orderBy: { createdAt: "desc" } }));
 }));
 customerRouter.get("/orders/:id", requireCustomerAuth, requireCustomerPortalEnabled, asyncHandler(async (req, res) => {
-  const row = await prisma.onlineOrder.findFirst({ where: { id: req.params.id, salonId: req.user.salonId, customerId: req.user.customerId }, include: includeOrder });
+  const row = await prisma.onlineOrder.findFirst({ where: { id: req.params.id, cafeId: req.user.cafeId, customerId: req.user.customerId }, include: includeOrder });
   if (!row) return res.status(404).json({ message: "Order not found" });
   res.json(row);
 }));
 customerRouter.post("/orders", requireCustomerAuth, requireCustomerPortalEnabled, validate(schemas.createOrder), asyncHandler(async (req, res) => {
   res.status(201).json(await createOnlineOrder({
-    salonId: req.user.salonId,
+    cafeId: req.user.cafeId,
     body: { ...req.body, customerId: req.user.customerId },
     source: "CUSTOMER_PORTAL"
   }));
@@ -308,12 +308,12 @@ customerRouter.post("/orders", requireCustomerAuth, requireCustomerPortalEnabled
 customerRouter.get("/coupons", requireCustomerAuth, requireCustomerPortalEnabled, asyncHandler(async (req, res) => {
   const [assignedCoupons, activeCoupons, giftCards] = await Promise.all([
     prisma.customerCoupon.findMany({
-      where: { salonId: req.user.salonId, customerId: req.user.customerId, isActive: true },
+      where: { cafeId: req.user.cafeId, customerId: req.user.customerId, isActive: true },
       orderBy: { createdAt: "desc" }
     }),
     prisma.coupon.findMany({
       where: {
-        salonId: req.user.salonId,
+        cafeId: req.user.cafeId,
         isArchived: false,
         OR: [{ customerUsageLimit: null }, { customerUsageLimit: { gt: 0 } }]
       },
@@ -321,20 +321,20 @@ customerRouter.get("/coupons", requireCustomerAuth, requireCustomerPortalEnabled
       take: 20
     }),
     prisma.giftCard.findMany({
-      where: { salonId: req.user.salonId, issuedToCustomerId: req.user.customerId, isActive: true },
+      where: { cafeId: req.user.cafeId, issuedToCustomerId: req.user.customerId, isActive: true },
       orderBy: { createdAt: "desc" }
     })
   ]);
   res.json({ assignedCoupons, activeCoupons, giftCards });
 }));
 customerRouter.get("/notifications", requireCustomerAuth, requireCustomerPortalEnabled, asyncHandler(async (req, res) => {
-  res.json(await prisma.customerNotification.findMany({ where: { salonId: req.user.salonId, customerId: req.user.customerId }, orderBy: { createdAt: "desc" } }));
+  res.json(await prisma.customerNotification.findMany({ where: { cafeId: req.user.cafeId, customerId: req.user.customerId }, orderBy: { createdAt: "desc" } }));
 }));
 customerRouter.patch("/notifications/:id/read", requireCustomerAuth, requireCustomerPortalEnabled, asyncHandler(async (req, res) => {
   const row = await prisma.customerNotification.findFirst({
     where: {
       id: req.params.id,
-      salonId: req.user.salonId,
+      cafeId: req.user.cafeId,
       customerId: req.user.customerId
     }
   });
@@ -347,7 +347,7 @@ customerRouter.patch("/notifications/:id/read", requireCustomerAuth, requireCust
 customerRouter.patch("/notifications/read-all", requireCustomerAuth, requireCustomerPortalEnabled, asyncHandler(async (req, res) => {
   await prisma.customerNotification.updateMany({
     where: {
-      salonId: req.user.salonId,
+      cafeId: req.user.cafeId,
       customerId: req.user.customerId
     },
     data: { isRead: true }
@@ -361,7 +361,7 @@ customerRouter.post("/feedback", requireCustomerAuth, requireCustomerPortalEnabl
     appointment = await prisma.appointment.findFirst({
       where: {
         id: req.body.appointmentId,
-        salonId: req.user.salonId,
+        cafeId: req.user.cafeId,
         customerId: req.user.customerId,
         status: "COMPLETED"
       }
@@ -373,7 +373,7 @@ customerRouter.post("/feedback", requireCustomerAuth, requireCustomerPortalEnabl
 
   const feedback = await prisma.customerFeedback.create({
     data: {
-      salonId: req.user.salonId,
+      cafeId: req.user.cafeId,
       customerId: req.user.customerId,
       appointmentId: appointment?.id || null,
       rating: req.body.rating,
@@ -384,7 +384,7 @@ customerRouter.post("/feedback", requireCustomerAuth, requireCustomerPortalEnabl
   if (appointment) {
     await prisma.customerNotification.create({
       data: {
-        salonId: req.user.salonId,
+        cafeId: req.user.cafeId,
         customerId: req.user.customerId,
         title: "Feedback received",
         message: "Thanks for sharing your appointment feedback.",

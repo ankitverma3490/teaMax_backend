@@ -1,6 +1,6 @@
 import { prisma } from "../../../lib/prisma.js";
 import { buildWhatsAppLink, renderTemplateText, resolveTemplateContext } from "../../../lib/phase3.js";
-import { requireFeatureEnabled, requireSalonPermission } from "../../../middlewares/rbac.js";
+import { requireFeatureEnabled, requireCafePermission } from "../../../middlewares/rbac.js";
 import { schemas, validate } from "../../../middlewares/validate.js";
 
 const defaultTemplates = {
@@ -88,7 +88,7 @@ const sanitizeTemplateVariables = (variables, fallbackVariables = []) => {
   return hasRealVariables ? cleaned : normalizedFallback;
 };
 
-const ensureTemplate = async (salonId, type) => {
+const ensureTemplate = async (cafeId, type) => {
   const normalizedType = normalizeTemplateType(type);
   const fallback = defaultTemplates[normalizedType];
   if (!fallback) {
@@ -97,7 +97,7 @@ const ensureTemplate = async (salonId, type) => {
     throw error;
   }
   const existing = await prisma.messageTemplate.findUnique({
-    where: { salonId_type: { salonId, type: normalizedType } }
+    where: { cafeId_type: { cafeId, type: normalizedType } }
   });
   if (existing) {
     const safeVariables = sanitizeTemplateVariables(existing.variables, fallback.variables);
@@ -122,7 +122,7 @@ const ensureTemplate = async (salonId, type) => {
   }
   return prisma.messageTemplate.create({
     data: {
-      salonId,
+      cafeId,
       type: normalizedType,
       title: fallback.title,
       content: fallback.content,
@@ -132,15 +132,15 @@ const ensureTemplate = async (salonId, type) => {
 };
 
 export const registerMessageTemplateRoutes = (ownerRouter) => {
-  ownerRouter.get("/message-templates", requireFeatureEnabled("messageTemplates"), requireSalonPermission("messageTemplates", "view"), async (req, res) => {
-    const rows = await Promise.all(Object.keys(defaultTemplates).map((type) => ensureTemplate(req.salonId, type)));
+  ownerRouter.get("/message-templates", requireFeatureEnabled("messageTemplates"), requireCafePermission("messageTemplates", "view"), async (req, res) => {
+    const rows = await Promise.all(Object.keys(defaultTemplates).map((type) => ensureTemplate(req.cafeId, type)));
     res.json(rows);
   });
-  ownerRouter.get("/message-templates/:type", requireFeatureEnabled("messageTemplates"), requireSalonPermission("messageTemplates", "view"), async (req, res) => {
-    res.json(await ensureTemplate(req.salonId, req.params.type));
+  ownerRouter.get("/message-templates/:type", requireFeatureEnabled("messageTemplates"), requireCafePermission("messageTemplates", "view"), async (req, res) => {
+    res.json(await ensureTemplate(req.cafeId, req.params.type));
   });
-  ownerRouter.patch("/message-templates/:type", requireFeatureEnabled("messageTemplates"), requireSalonPermission("messageTemplates", "edit"), validate(schemas.messageTemplate), async (req, res) => {
-    const row = await ensureTemplate(req.salonId, req.params.type);
+  ownerRouter.patch("/message-templates/:type", requireFeatureEnabled("messageTemplates"), requireCafePermission("messageTemplates", "edit"), validate(schemas.messageTemplate), async (req, res) => {
+    const row = await ensureTemplate(req.cafeId, req.params.type);
     res.json(await prisma.messageTemplate.update({
       where: { id: row.id },
       data: {
@@ -150,9 +150,9 @@ export const registerMessageTemplateRoutes = (ownerRouter) => {
       }
     }));
   });
-  ownerRouter.post("/message-templates/:type/preview", requireFeatureEnabled("messageTemplates"), requireSalonPermission("messageTemplates", "view"), validate(schemas.messageTemplatePreview), async (req, res) => {
-    const row = await ensureTemplate(req.salonId, req.params.type);
-    const variables = await resolveTemplateContext(req.salonId, req.body);
+  ownerRouter.post("/message-templates/:type/preview", requireFeatureEnabled("messageTemplates"), requireCafePermission("messageTemplates", "view"), validate(schemas.messageTemplatePreview), async (req, res) => {
+    const row = await ensureTemplate(req.cafeId, req.params.type);
+    const variables = await resolveTemplateContext(req.cafeId, req.body);
     const content = renderTemplateText(row.content, variables);
     const whatsappLink = buildWhatsAppLink(req.body.phone || variables.customer_phone || "", content);
     res.json({
@@ -162,11 +162,11 @@ export const registerMessageTemplateRoutes = (ownerRouter) => {
       whatsappLink
     });
   });
-  ownerRouter.post("/message-templates/:type/reset", requireFeatureEnabled("messageTemplates"), requireSalonPermission("messageTemplates", "edit"), async (req, res) => {
+  ownerRouter.post("/message-templates/:type/reset", requireFeatureEnabled("messageTemplates"), requireCafePermission("messageTemplates", "edit"), async (req, res) => {
     const normalizedType = normalizeTemplateType(req.params.type);
     const fallback = defaultTemplates[normalizedType];
     if (!fallback) return res.status(404).json({ message: "Template type not found" });
-    const row = await ensureTemplate(req.salonId, normalizedType);
+    const row = await ensureTemplate(req.cafeId, normalizedType);
     res.json(await prisma.messageTemplate.update({
       where: { id: row.id },
       data: { title: fallback.title, content: fallback.content, variables: fallback.variables || [] }

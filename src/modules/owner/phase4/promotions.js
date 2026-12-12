@@ -1,7 +1,7 @@
 import { prisma } from "../../../lib/prisma.js";
 import { createAuditLog, redeemGiftCardAmount, validateCouponForContext } from "../../../lib/phase4.js";
 import { ensureProgramEnabled, getProgramSettings, toRuleNumber } from "../../../lib/settingsRules.js";
-import { requireFeatureEnabled, requireSalonPermission } from "../../../middlewares/rbac.js";
+import { requireFeatureEnabled, requireCafePermission } from "../../../middlewares/rbac.js";
 import { schemas, validate } from "../../../middlewares/validate.js";
 
 const toDate = (value) => (value ? new Date(value) : null);
@@ -73,22 +73,22 @@ const buildGiftCardData = (body, giftCardSettings) => {
 };
 
 export const registerPromotionRoutes = (ownerRouter) => {
-  ownerRouter.get("/coupons", requireFeatureEnabled("couponsGiftCards"), requireSalonPermission("couponsGiftCards", "view"), async (req, res) => {
+  ownerRouter.get("/coupons", requireFeatureEnabled("couponsGiftCards"), requireCafePermission("couponsGiftCards", "view"), async (req, res) => {
     const branchId = req.query.branchId ? String(req.query.branchId) : null;
-    res.json(await prisma.coupon.findMany({ where: { salonId: req.salonId, ...(branchId ? { OR: [{ branchId }, { branchId: null }] } : {}) }, include: { branch: true, service: true, product: true }, orderBy: { createdAt: "desc" } }));
+    res.json(await prisma.coupon.findMany({ where: { cafeId: req.cafeId, ...(branchId ? { OR: [{ branchId }, { branchId: null }] } : {}) }, include: { branch: true, service: true, product: true }, orderBy: { createdAt: "desc" } }));
   });
 
-  ownerRouter.post("/coupons", requireFeatureEnabled("couponsGiftCards"), requireSalonPermission("couponsGiftCards", "create"), validate(schemas.coupon), async (req, res) => {
-    const couponSettings = await getProgramSettings(req.salonId, "couponSettings", { enabled: true, maxDiscountPercent: 0, minimumBillAmount: 0 });
+  ownerRouter.post("/coupons", requireFeatureEnabled("couponsGiftCards"), requireCafePermission("couponsGiftCards", "create"), validate(schemas.coupon), async (req, res) => {
+    const couponSettings = await getProgramSettings(req.cafeId, "couponSettings", { enabled: true, maxDiscountPercent: 0, minimumBillAmount: 0 });
     ensureProgramEnabled(couponSettings, "Coupons");
     const row = await prisma.coupon.create({
       data: {
-        salonId: req.salonId,
+        cafeId: req.cafeId,
         ...buildCouponData(req.body, couponSettings)
       }
     });
     await createAuditLog({
-      salonId: req.salonId,
+      cafeId: req.cafeId,
       actorUserId: req.user.userId,
       actorMembershipId: req.user.membershipId,
       module: "COUPONS",
@@ -101,10 +101,10 @@ export const registerPromotionRoutes = (ownerRouter) => {
     res.status(201).json(row);
   });
 
-  ownerRouter.patch("/coupons/:id", requireFeatureEnabled("couponsGiftCards"), requireSalonPermission("couponsGiftCards", "edit"), validate(schemas.coupon), async (req, res) => {
-    const couponSettings = await getProgramSettings(req.salonId, "couponSettings", { enabled: true, maxDiscountPercent: 0, minimumBillAmount: 0 });
+  ownerRouter.patch("/coupons/:id", requireFeatureEnabled("couponsGiftCards"), requireCafePermission("couponsGiftCards", "edit"), validate(schemas.coupon), async (req, res) => {
+    const couponSettings = await getProgramSettings(req.cafeId, "couponSettings", { enabled: true, maxDiscountPercent: 0, minimumBillAmount: 0 });
     ensureProgramEnabled(couponSettings, "Coupons");
-    const row = await prisma.coupon.findFirst({ where: { id: req.params.id, salonId: req.salonId } });
+    const row = await prisma.coupon.findFirst({ where: { id: req.params.id, cafeId: req.cafeId } });
     if (!row) return res.status(404).json({ message: "Coupon not found" });
     if (row.isReferral) {
       return res.status(400).json({ message: "Referral coupons cannot be edited from here. Use the referral management page." });
@@ -114,7 +114,7 @@ export const registerPromotionRoutes = (ownerRouter) => {
       data: buildCouponData(req.body, couponSettings)
     });
     await createAuditLog({
-      salonId: req.salonId,
+      cafeId: req.cafeId,
       actorUserId: req.user.userId,
       actorMembershipId: req.user.membershipId,
       module: "COUPONS",
@@ -127,15 +127,15 @@ export const registerPromotionRoutes = (ownerRouter) => {
     res.json(updated);
   });
 
-  ownerRouter.delete("/coupons/:id", requireFeatureEnabled("couponsGiftCards"), requireSalonPermission("couponsGiftCards", "edit"), async (req, res) => {
-    const row = await prisma.coupon.findFirst({ where: { id: req.params.id, salonId: req.salonId } });
+  ownerRouter.delete("/coupons/:id", requireFeatureEnabled("couponsGiftCards"), requireCafePermission("couponsGiftCards", "edit"), async (req, res) => {
+    const row = await prisma.coupon.findFirst({ where: { id: req.params.id, cafeId: req.cafeId } });
     if (!row) return res.status(404).json({ message: "Coupon not found" });
     if (row.isReferral) {
       return res.status(400).json({ message: "Referral coupons cannot be deleted from here." });
     }
     await prisma.coupon.delete({ where: { id: row.id } });
     await createAuditLog({
-      salonId: req.salonId,
+      cafeId: req.cafeId,
       actorUserId: req.user.userId,
       actorMembershipId: req.user.membershipId,
       module: "COUPONS",
@@ -148,11 +148,11 @@ export const registerPromotionRoutes = (ownerRouter) => {
     res.json({ message: "Coupon deleted" });
   });
 
-  ownerRouter.post("/coupons/validate", requireFeatureEnabled("couponsGiftCards"), requireSalonPermission("couponsGiftCards", "view"), validate(schemas.couponValidate), async (req, res) => {
-    const couponSettings = await getProgramSettings(req.salonId, "couponSettings", { enabled: true });
+  ownerRouter.post("/coupons/validate", requireFeatureEnabled("couponsGiftCards"), requireCafePermission("couponsGiftCards", "view"), validate(schemas.couponValidate), async (req, res) => {
+    const couponSettings = await getProgramSettings(req.cafeId, "couponSettings", { enabled: true });
     ensureProgramEnabled(couponSettings, "Coupons");
     const result = await validateCouponForContext({
-      salonId: req.salonId,
+      cafeId: req.cafeId,
       code: req.body.code,
       customerId: req.body.customerId || null,
       branchId: req.body.branchId || null,
@@ -163,12 +163,12 @@ export const registerPromotionRoutes = (ownerRouter) => {
     res.json({ valid: true, ...result });
   });
 
-  ownerRouter.get("/coupons/reports", requireFeatureEnabled("couponsGiftCards"), requireSalonPermission("couponsGiftCards", "view"), async (req, res) => {
+  ownerRouter.get("/coupons/reports", requireFeatureEnabled("couponsGiftCards"), requireCafePermission("couponsGiftCards", "view"), async (req, res) => {
     const branchId = req.query.branchId ? String(req.query.branchId) : null;
     const [coupons, redemptions] = await Promise.all([
-      prisma.coupon.findMany({ where: { salonId: req.salonId, ...(branchId ? { OR: [{ branchId }, { branchId: null }] } : {}) }, orderBy: { createdAt: "desc" } }),
+      prisma.coupon.findMany({ where: { cafeId: req.cafeId, ...(branchId ? { OR: [{ branchId }, { branchId: null }] } : {}) }, orderBy: { createdAt: "desc" } }),
       prisma.couponRedemption.findMany({
-        where: { salonId: req.salonId },
+        where: { cafeId: req.cafeId },
         include: { coupon: true, customer: true, invoice: true, order: true },
         orderBy: { createdAt: "desc" }
       })
@@ -180,18 +180,18 @@ export const registerPromotionRoutes = (ownerRouter) => {
     });
   });
 
-  ownerRouter.get("/gift-cards", requireFeatureEnabled("couponsGiftCards"), requireSalonPermission("couponsGiftCards", "view"), async (req, res) => {
+  ownerRouter.get("/gift-cards", requireFeatureEnabled("couponsGiftCards"), requireCafePermission("couponsGiftCards", "view"), async (req, res) => {
     const branchId = req.query.branchId ? String(req.query.branchId) : null;
-    res.json(await prisma.giftCard.findMany({ where: { salonId: req.salonId, ...(branchId ? { OR: [{ branchId }, { branchId: null }] } : {}) }, include: { issuedToCustomer: true, soldInvoice: true, redemptions: true }, orderBy: { createdAt: "desc" } }));
+    res.json(await prisma.giftCard.findMany({ where: { cafeId: req.cafeId, ...(branchId ? { OR: [{ branchId }, { branchId: null }] } : {}) }, include: { issuedToCustomer: true, soldInvoice: true, redemptions: true }, orderBy: { createdAt: "desc" } }));
   });
 
-  ownerRouter.post("/gift-cards", requireFeatureEnabled("couponsGiftCards"), requireSalonPermission("couponsGiftCards", "create"), validate(schemas.giftCard), async (req, res) => {
-    const giftCardSettings = await getProgramSettings(req.salonId, "giftCardSettings", { enabled: true, validityDays: 365, minimumAmount: 0, maximumAmount: 0 });
+  ownerRouter.post("/gift-cards", requireFeatureEnabled("couponsGiftCards"), requireCafePermission("couponsGiftCards", "create"), validate(schemas.giftCard), async (req, res) => {
+    const giftCardSettings = await getProgramSettings(req.cafeId, "giftCardSettings", { enabled: true, validityDays: 365, minimumAmount: 0, maximumAmount: 0 });
     ensureProgramEnabled(giftCardSettings, "Gift cards");
     const giftCardData = buildGiftCardData(req.body, giftCardSettings);
     const row = await prisma.giftCard.create({
       data: {
-        salonId: req.salonId,
+        cafeId: req.cafeId,
         branchId: req.body.branchId || null,
         issuedToCustomerId: req.body.customerId || null,
         soldInvoiceId: req.body.soldInvoiceId || null,
@@ -207,7 +207,7 @@ export const registerPromotionRoutes = (ownerRouter) => {
       }
     });
     await createAuditLog({
-      salonId: req.salonId,
+      cafeId: req.cafeId,
       actorUserId: req.user.userId,
       actorMembershipId: req.user.membershipId,
       module: "GIFT_CARDS",
@@ -221,14 +221,14 @@ export const registerPromotionRoutes = (ownerRouter) => {
     // ── Wire giftCard toggle (issuance notification) ───────────────────────
     if (row.issuedToCustomerId) {
       try {
-        const setting = await prisma.salonSetting.findFirst({ where: { salonId: req.salonId, branchId: null } });
+        const setting = await prisma.cafeSetting.findFirst({ where: { cafeId: req.cafeId, branchId: null } });
         const toggles = setting?.advancedSettings?.notificationSettings?.toggles || {};
         const emailEnabled = setting?.advancedSettings?.notificationSettings?.emailEnabled !== false;
 
         if (toggles.giftCard !== false) {
           await prisma.customerNotification.create({
             data: {
-              salonId: req.salonId,
+              cafeId: req.cafeId,
               customerId: row.issuedToCustomerId,
               title: "\uD83C\uDF81 Gift Card Received!",
               message: `You have received a gift card "${row.title}" worth \u20B9${row.balanceAmount}. Code: ${row.code}.`
@@ -240,7 +240,7 @@ export const registerPromotionRoutes = (ownerRouter) => {
             if (recipient?.email) {
               const { attemptCustomerTemplateEmail } = await import("../../../lib/emailNotifications.js");
               await attemptCustomerTemplateEmail({
-                salonId: req.salonId,
+                cafeId: req.cafeId,
                 toEmail: recipient.email,
                 templateType: "gift_card_issued",
                 context: { customerId: row.issuedToCustomerId, giftCardCode: row.code, giftCardAmount: row.balanceAmount }
@@ -256,25 +256,25 @@ export const registerPromotionRoutes = (ownerRouter) => {
     res.status(201).json(row);
   });
 
-  ownerRouter.get("/gift-cards/:id", requireFeatureEnabled("couponsGiftCards"), requireSalonPermission("couponsGiftCards", "view"), async (req, res) => {
+  ownerRouter.get("/gift-cards/:id", requireFeatureEnabled("couponsGiftCards"), requireCafePermission("couponsGiftCards", "view"), async (req, res) => {
     const row = await prisma.giftCard.findFirst({
-      where: { id: req.params.id, salonId: req.salonId },
+      where: { id: req.params.id, cafeId: req.cafeId },
       include: { issuedToCustomer: true, soldInvoice: true, redemptions: { include: { customer: true, invoice: true, order: true }, orderBy: { createdAt: "desc" } } }
     });
     if (!row) return res.status(404).json({ message: "Gift card not found" });
     res.json(row);
   });
 
-  ownerRouter.get("/customers/:id/gift-cards", requireFeatureEnabled("couponsGiftCards"), requireSalonPermission("couponsGiftCards", "view"), async (req, res) => {
+  ownerRouter.get("/customers/:id/gift-cards", requireFeatureEnabled("couponsGiftCards"), requireCafePermission("couponsGiftCards", "view"), async (req, res) => {
     const rows = await prisma.giftCard.findMany({
-      where: { issuedToCustomerId: req.params.id, salonId: req.salonId },
+      where: { issuedToCustomerId: req.params.id, cafeId: req.cafeId },
       orderBy: { createdAt: "desc" }
     });
     res.json(rows);
   });
 
-  ownerRouter.patch("/gift-cards/:id", requireFeatureEnabled("couponsGiftCards"), requireSalonPermission("couponsGiftCards", "edit"), async (req, res) => {
-    const row = await prisma.giftCard.findFirst({ where: { id: req.params.id, salonId: req.salonId } });
+  ownerRouter.patch("/gift-cards/:id", requireFeatureEnabled("couponsGiftCards"), requireCafePermission("couponsGiftCards", "edit"), async (req, res) => {
+    const row = await prisma.giftCard.findFirst({ where: { id: req.params.id, cafeId: req.cafeId } });
     if (!row) return res.status(404).json({ message: "Gift card not found" });
     const newOriginal = req.body.originalAmount != null ? Number(req.body.originalAmount) : Number(row.originalAmount);
     const newBalance = req.body.balanceAmount != null ? Number(req.body.balanceAmount) : Number(row.balanceAmount);
@@ -292,7 +292,7 @@ export const registerPromotionRoutes = (ownerRouter) => {
       }
     });
     await createAuditLog({
-      salonId: req.salonId,
+      cafeId: req.cafeId,
       actorUserId: req.user.userId,
       actorMembershipId: req.user.membershipId,
       module: "GIFT_CARDS",
@@ -305,8 +305,8 @@ export const registerPromotionRoutes = (ownerRouter) => {
     res.json(updated);
   });
 
-  ownerRouter.delete("/gift-cards/:id", requireFeatureEnabled("couponsGiftCards"), requireSalonPermission("couponsGiftCards", "edit"), async (req, res) => {
-    const row = await prisma.giftCard.findFirst({ where: { id: req.params.id, salonId: req.salonId } });
+  ownerRouter.delete("/gift-cards/:id", requireFeatureEnabled("couponsGiftCards"), requireCafePermission("couponsGiftCards", "edit"), async (req, res) => {
+    const row = await prisma.giftCard.findFirst({ where: { id: req.params.id, cafeId: req.cafeId } });
     if (!row) return res.status(404).json({ message: "Gift card not found" });
     const hasRedemptions = await prisma.giftCardRedemption.count({ where: { giftCardId: row.id } });
     if (hasRedemptions > 0) {
@@ -314,7 +314,7 @@ export const registerPromotionRoutes = (ownerRouter) => {
     }
     await prisma.giftCard.delete({ where: { id: row.id } });
     await createAuditLog({
-      salonId: req.salonId,
+      cafeId: req.cafeId,
       actorUserId: req.user.userId,
       actorMembershipId: req.user.membershipId,
       module: "GIFT_CARDS",
@@ -327,13 +327,13 @@ export const registerPromotionRoutes = (ownerRouter) => {
     res.json({ message: "Gift card deleted" });
   });
 
-  ownerRouter.post("/gift-cards/redeem", requireFeatureEnabled("couponsGiftCards"), requireSalonPermission("couponsGiftCards", "edit"), validate(schemas.giftCardRedeem), async (req, res) => {
-    const giftCardSettings = await getProgramSettings(req.salonId, "giftCardSettings", { enabled: true });
+  ownerRouter.post("/gift-cards/redeem", requireFeatureEnabled("couponsGiftCards"), requireCafePermission("couponsGiftCards", "edit"), validate(schemas.giftCardRedeem), async (req, res) => {
+    const giftCardSettings = await getProgramSettings(req.cafeId, "giftCardSettings", { enabled: true });
     ensureProgramEnabled(giftCardSettings, "Gift cards");
     const giftCardId = req.body.giftCardId || req.body.id;
     if (!giftCardId) return res.status(400).json({ message: "giftCardId: Gift card is required" });
     const result = await redeemGiftCardAmount({
-      salonId: req.salonId,
+      cafeId: req.cafeId,
       giftCardId,
       customerId: req.body.customerId || null,
       invoiceId: req.body.invoiceId || null,
@@ -341,7 +341,7 @@ export const registerPromotionRoutes = (ownerRouter) => {
       amountUsed: req.body.amountUsed
     });
     await createAuditLog({
-      salonId: req.salonId,
+      cafeId: req.cafeId,
       actorUserId: req.user.userId,
       actorMembershipId: req.user.membershipId,
       module: "GIFT_CARDS",
@@ -354,14 +354,14 @@ export const registerPromotionRoutes = (ownerRouter) => {
     // ── Wire giftCard toggle (redemption notification) ────────────────────
     if (result.redemption.customerId) {
       try {
-        const setting = await prisma.salonSetting.findFirst({ where: { salonId: req.salonId, branchId: null } });
+        const setting = await prisma.cafeSetting.findFirst({ where: { cafeId: req.cafeId, branchId: null } });
         const toggles = setting?.advancedSettings?.notificationSettings?.toggles || {};
         const emailEnabled = setting?.advancedSettings?.notificationSettings?.emailEnabled !== false;
 
         if (toggles.giftCard !== false) {
           await prisma.customerNotification.create({
             data: {
-              salonId: req.salonId,
+              cafeId: req.cafeId,
               customerId: result.redemption.customerId,
               title: "\uD83D\uDED8 Gift Card Used",
               message: `Your gift card (${result.updated.code}) was used for \u20B9${req.body.amountUsed}. Remaining balance: \u20B9${result.updated.balanceAmount}.`
@@ -373,7 +373,7 @@ export const registerPromotionRoutes = (ownerRouter) => {
             if (recipient?.email) {
               const { attemptCustomerTemplateEmail } = await import("../../../lib/emailNotifications.js");
               await attemptCustomerTemplateEmail({
-                salonId: req.salonId,
+                cafeId: req.cafeId,
                 toEmail: recipient.email,
                 templateType: "gift_card_redeemed_template",
                 context: {
@@ -394,9 +394,9 @@ export const registerPromotionRoutes = (ownerRouter) => {
     res.status(201).json({ ok: true, giftCard: result.updated, redemption: result.redemption });
   });
 
-  ownerRouter.get("/gift-cards/reports", requireFeatureEnabled("couponsGiftCards"), requireSalonPermission("couponsGiftCards", "view"), async (req, res) => {
+  ownerRouter.get("/gift-cards/reports", requireFeatureEnabled("couponsGiftCards"), requireCafePermission("couponsGiftCards", "view"), async (req, res) => {
     const redemptions = await prisma.giftCardRedemption.findMany({
-      where: { salonId: req.salonId },
+      where: { cafeId: req.cafeId },
       include: { giftCard: true, customer: true, invoice: true, order: true },
       orderBy: { createdAt: "desc" }
     });
@@ -407,45 +407,45 @@ export const registerPromotionRoutes = (ownerRouter) => {
   });
 
   // ─── Wallet Routes ────────────────────────────────────────────────────────
-  ownerRouter.get("/wallets/:customerId", requireSalonPermission("customers", "view"), async (req, res) => {
-    const wallet = await prisma.wallet.findFirst({ where: { salonId: req.salonId, customerId: req.params.customerId } });
+  ownerRouter.get("/wallets/:customerId", requireCafePermission("customers", "view"), async (req, res) => {
+    const wallet = await prisma.wallet.findFirst({ where: { cafeId: req.cafeId, customerId: req.params.customerId } });
     if (!wallet) return res.json({ wallet: null, transactions: [] });
     const transactions = await prisma.walletTransaction.findMany({ where: { walletId: wallet.id }, orderBy: { createdAt: "desc" }, take: 50 });
     res.json({ wallet, transactions });
   });
 
-  ownerRouter.post("/wallets/:customerId/deposit", requireSalonPermission("customers", "edit"), async (req, res) => {
+  ownerRouter.post("/wallets/:customerId/deposit", requireCafePermission("customers", "edit"), async (req, res) => {
     const amount = Number(req.body.amount || 0);
     if (amount <= 0) return res.status(400).json({ message: "Amount must be positive" });
     const note = req.body.note || null;
     const wallet = await prisma.$transaction(async (tx) => {
-      let w = await tx.wallet.findFirst({ where: { salonId: req.salonId, customerId: req.params.customerId } });
+      let w = await tx.wallet.findFirst({ where: { cafeId: req.cafeId, customerId: req.params.customerId } });
       if (!w) {
-        w = await tx.wallet.create({ data: { salonId: req.salonId, customerId: req.params.customerId, balance: amount, totalDeposited: amount, totalUsed: 0 } });
+        w = await tx.wallet.create({ data: { cafeId: req.cafeId, customerId: req.params.customerId, balance: amount, totalDeposited: amount, totalUsed: 0 } });
       } else {
         const newBalance = Number(w.balance) + amount;
         const newTotal = Number(w.totalDeposited) + amount;
         w = await tx.wallet.update({ where: { id: w.id }, data: { balance: newBalance, totalDeposited: newTotal } });
       }
-      await tx.walletTransaction.create({ data: { salonId: req.salonId, walletId: w.id, customerId: req.params.customerId, type: "DEPOSIT", amount, balanceAfter: Number(w.balance), note, createdByUserId: req.user.id } });
+      await tx.walletTransaction.create({ data: { cafeId: req.cafeId, walletId: w.id, customerId: req.params.customerId, type: "DEPOSIT", amount, balanceAfter: Number(w.balance), note, createdByUserId: req.user.id } });
       return w;
     });
     res.json(wallet);
   });
 
-  ownerRouter.post("/wallets/:customerId/deduct", requireSalonPermission("customers", "edit"), async (req, res) => {
+  ownerRouter.post("/wallets/:customerId/deduct", requireCafePermission("customers", "edit"), async (req, res) => {
     const amount = Number(req.body.amount || 0);
     if (amount <= 0) return res.status(400).json({ message: "Amount must be positive" });
     const note = req.body.note || null;
     const referenceId = req.body.referenceId || null;
     const wallet = await prisma.$transaction(async (tx) => {
-      const w = await tx.wallet.findFirst({ where: { salonId: req.salonId, customerId: req.params.customerId } });
+      const w = await tx.wallet.findFirst({ where: { cafeId: req.cafeId, customerId: req.params.customerId } });
       if (!w) return res.status(404).json({ message: "Wallet not found" });
       if (Number(w.balance) < amount) return res.status(400).json({ message: "Insufficient wallet balance" });
       const newBalance = Number(w.balance) - amount;
       const newTotalUsed = Number(w.totalUsed) + amount;
       const updated = await tx.wallet.update({ where: { id: w.id }, data: { balance: newBalance, totalUsed: newTotalUsed } });
-      await tx.walletTransaction.create({ data: { salonId: req.salonId, walletId: w.id, customerId: req.params.customerId, type: "DEDUCTION", amount, balanceAfter: newBalance, referenceId, note, createdByUserId: req.user.id } });
+      await tx.walletTransaction.create({ data: { cafeId: req.cafeId, walletId: w.id, customerId: req.params.customerId, type: "DEDUCTION", amount, balanceAfter: newBalance, referenceId, note, createdByUserId: req.user.id } });
       return updated;
     });
     res.json(wallet);

@@ -1,7 +1,7 @@
 import { prisma } from "../../../lib/prisma.js";
 import { createAuditLog, createStaffNotification } from "../../../lib/phase4.js";
 import { buildCsv } from "../../../lib/phase2.js";
-import { requireFeatureEnabled, requireSalonPermission } from "../../../middlewares/rbac.js";
+import { requireFeatureEnabled, requireCafePermission } from "../../../middlewares/rbac.js";
 import { schemas, validate } from "../../../middlewares/validate.js";
 import ExcelJS from "exceljs";
 import crypto from "crypto";
@@ -80,8 +80,8 @@ const mergeAttendanceSettings = (rawSettings) => ({
   ...DEFAULT_ATTENDANCE_SETTINGS,
   ...(rawSettings && typeof rawSettings === "object" ? rawSettings : {})
 });
-const getAttendanceSettings = async (salonId) => {
-  const row = await prisma.salonSetting.findFirst({ where: { salonId, branchId: null } });
+const getAttendanceSettings = async (cafeId) => {
+  const row = await prisma.cafeSetting.findFirst({ where: { cafeId, branchId: null } });
   return mergeAttendanceSettings(row?.advancedSettings?.attendanceSettings);
 };
 const resolveAttendanceStatus = ({ attendanceDate, checkInAt, checkOutAt, workedMinutes, settings }) => {
@@ -141,12 +141,12 @@ const toYmd = (value) => {
   const d = new Date(value);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 };
-const buildAttendanceReportDataset = async ({ salonId, branchId, period, referenceDate }) => {
+const buildAttendanceReportDataset = async ({ cafeId, branchId, period, referenceDate }) => {
   const { start, end, label } = getPeriodWindow(period, referenceDate);
   const [staffRows, attendanceRows, leaveRows] = await Promise.all([
-    prisma.userSalon.findMany({
+    prisma.userCafe.findMany({
       where: {
-        salonId,
+        cafeId,
         isArchived: false,
         ...(branchId ? { OR: [{ branchId }, { branchId: null }] } : {}),
         user: { isActive: true }
@@ -156,16 +156,16 @@ const buildAttendanceReportDataset = async ({ salonId, branchId, period, referen
     }),
     prisma.attendanceRecord.findMany({
       where: {
-        salonId,
+        cafeId,
         ...(branchId ? { branchId } : {}),
         attendanceDate: { gte: start, lt: end }
       },
-      include: { userSalon: { include: { user: true, branch: true } }, branch: true },
+      include: { userCafe: { include: { user: true, branch: true } }, branch: true },
       orderBy: [{ attendanceDate: "asc" }, { checkInAt: "asc" }]
     }),
     prisma.leaveRequest.findMany({
       where: {
-        salonId,
+        cafeId,
         status: "APPROVED",
         startDate: { lt: end },
         endDate: { gte: start }
@@ -176,14 +176,14 @@ const buildAttendanceReportDataset = async ({ salonId, branchId, period, referen
   const attendanceMap = new Map(
     attendanceRows.map((row) => {
       const dayKey = toYmd(row.attendanceDate);
-      return [`${row.userSalonId}:${dayKey}`, row];
+      return [`${row.userCafeId}:${dayKey}`, row];
     })
   );
   const leaveSet = new Set();
   leaveRows.forEach((row) => {
     for (let cursor = startOfAttendanceDay(row.startDate); cursor < end; cursor = addDays(cursor, 1)) {
       if (cursor >= startOfAttendanceDay(start) && cursor >= startOfAttendanceDay(row.startDate) && cursor <= startOfAttendanceDay(row.endDate)) {
-        leaveSet.add(`${row.userSalonId}:${toYmd(cursor)}`);
+        leaveSet.add(`${row.userCafeId}:${toYmd(cursor)}`);
       }
     }
   });
@@ -197,7 +197,7 @@ const buildAttendanceReportDataset = async ({ salonId, branchId, period, referen
       if (attendanceRow) {
         rows.push({
           date: new Date(cursor),
-          staffName: attendanceRow.userSalon?.user?.name || staff.user?.name || staff.id,
+          staffName: attendanceRow.userCafe?.user?.name || staff.user?.name || staff.id,
           staffCode: staff.id,
           branchName: attendanceRow.branch?.name || staff.branch?.name || "",
           status: attendanceRow.status,
@@ -297,31 +297,31 @@ const buildAttendanceExportRows = (rows) => rows.map((row, index) => ({
 }));
 
 export const registerOperationsRoutes = (ownerRouter) => {
-  ownerRouter.get("/expense-categories", requireFeatureEnabled("expenses"), requireSalonPermission("expenses", "view"), async (req, res) => {
-    res.json(await prisma.expenseCategory.findMany({ where: { salonId: req.salonId }, orderBy: { name: "asc" } }));
+  ownerRouter.get("/expense-categories", requireFeatureEnabled("expenses"), requireCafePermission("expenses", "view"), async (req, res) => {
+    res.json(await prisma.expenseCategory.findMany({ where: { cafeId: req.cafeId }, orderBy: { name: "asc" } }));
   });
-  ownerRouter.post("/expense-categories", requireFeatureEnabled("expenses"), requireSalonPermission("expenses", "create"), validate(schemas.expenseCategory), async (req, res) => {
-    res.status(201).json(await prisma.expenseCategory.create({ data: { salonId: req.salonId, name: req.body.name, description: req.body.description || null } }));
+  ownerRouter.post("/expense-categories", requireFeatureEnabled("expenses"), requireCafePermission("expenses", "create"), validate(schemas.expenseCategory), async (req, res) => {
+    res.status(201).json(await prisma.expenseCategory.create({ data: { cafeId: req.cafeId, name: req.body.name, description: req.body.description || null } }));
   });
-  ownerRouter.patch("/expense-categories/:id", requireFeatureEnabled("expenses"), requireSalonPermission("expenses", "edit"), validate(schemas.expenseCategory), async (req, res) => {
-    const row = await prisma.expenseCategory.findFirst({ where: { id: req.params.id, salonId: req.salonId } });
+  ownerRouter.patch("/expense-categories/:id", requireFeatureEnabled("expenses"), requireCafePermission("expenses", "edit"), validate(schemas.expenseCategory), async (req, res) => {
+    const row = await prisma.expenseCategory.findFirst({ where: { id: req.params.id, cafeId: req.cafeId } });
     if (!row) return res.status(404).json({ message: "Expense category not found" });
     res.json(await prisma.expenseCategory.update({ where: { id: row.id }, data: { name: req.body.name, description: req.body.description || null } }));
   });
-  ownerRouter.delete("/expense-categories/:id", requireFeatureEnabled("expenses"), requireSalonPermission("expenses", "edit"), async (req, res) => {
-    const row = await prisma.expenseCategory.findFirst({ where: { id: req.params.id, salonId: req.salonId } });
+  ownerRouter.delete("/expense-categories/:id", requireFeatureEnabled("expenses"), requireCafePermission("expenses", "edit"), async (req, res) => {
+    const row = await prisma.expenseCategory.findFirst({ where: { id: req.params.id, cafeId: req.cafeId } });
     if (!row) return res.status(404).json({ message: "Expense category not found" });
     await prisma.expenseCategory.delete({ where: { id: row.id } });
     res.json({ message: "Expense category deleted" });
   });
 
-  ownerRouter.get("/expenses", requireFeatureEnabled("expenses"), requireSalonPermission("expenses", "view"), async (req, res) => {
+  ownerRouter.get("/expenses", requireFeatureEnabled("expenses"), requireCafePermission("expenses", "view"), async (req, res) => {
     const q = String(req.query.q || "").trim();
     const status = String(req.query.status || "").trim();
     const branchId = req.query.branchId ? String(req.query.branchId) : null;
     res.json(await prisma.expense.findMany({
       where: {
-        salonId: req.salonId,
+        cafeId: req.cafeId,
         ...(status ? { status } : {}),
         ...(branchId ? { branchId } : {}),
         ...(q ? {
@@ -335,10 +335,10 @@ export const registerOperationsRoutes = (ownerRouter) => {
       orderBy: { expenseDate: "desc" }
     }));
   });
-  ownerRouter.post("/expenses", requireFeatureEnabled("expenses"), requireSalonPermission("expenses", "create"), validate(schemas.expense), async (req, res) => {
+  ownerRouter.post("/expenses", requireFeatureEnabled("expenses"), requireCafePermission("expenses", "create"), validate(schemas.expense), async (req, res) => {
     const row = await prisma.expense.create({
       data: {
-        salonId: req.salonId,
+        cafeId: req.cafeId,
         branchId: req.body.branchId || null,
         categoryId: req.body.categoryId || null,
         vendorId: req.body.vendorId || null,
@@ -347,7 +347,7 @@ export const registerOperationsRoutes = (ownerRouter) => {
         amount: req.body.amount,
         expenseDate: new Date(req.body.expenseDate),
         paymentMode: req.body.paymentMode || null,
-        status: req.body.status || (req.user?.salonRole === "SALON_OWNER" ? "APPROVED" : "PENDING"),
+        status: req.body.status || (req.user?.cafeRole === "CAFE_OWNER" ? "APPROVED" : "PENDING"),
         notes: req.body.notes || null,
         receiptUrl: req.body.receiptUrl || null,
         attachmentUrl: req.body.attachmentUrl || null
@@ -356,9 +356,9 @@ export const registerOperationsRoutes = (ownerRouter) => {
     res.status(201).json(row);
   });
 
-  ownerRouter.get("/expenses/reports", requireFeatureEnabled("expenses"), requireSalonPermission("expenses", "view"), async (req, res) => {
+  ownerRouter.get("/expenses/reports", requireFeatureEnabled("expenses"), requireCafePermission("expenses", "view"), async (req, res) => {
     const branchId = req.query.branchId ? String(req.query.branchId) : null;
-    const rows = await prisma.expense.findMany({ where: { salonId: req.salonId, ...(branchId ? { branchId } : {}) }, include: { category: true, branch: true }, orderBy: { expenseDate: "desc" } });
+    const rows = await prisma.expense.findMany({ where: { cafeId: req.cafeId, ...(branchId ? { branchId } : {}) }, include: { category: true, branch: true }, orderBy: { expenseDate: "desc" } });
     res.json({
       total: rows.reduce((sum, row) => sum + Number(row.amount || 0), 0),
       approved: rows.filter((row) => row.status === "APPROVED" || row.status === "PAID"),
@@ -366,12 +366,12 @@ export const registerOperationsRoutes = (ownerRouter) => {
     });
   });
 
-  ownerRouter.get("/expenses/accounts", requireFeatureEnabled("expenses"), requireSalonPermission("expenses", "view"), async (req, res) => {
-    const injections = getInjections().filter(inj => inj.salonId === req.salonId);
+  ownerRouter.get("/expenses/accounts", requireFeatureEnabled("expenses"), requireCafePermission("expenses", "view"), async (req, res) => {
+    const injections = getInjections().filter(inj => inj.cafeId === req.cafeId);
     res.json({ injections });
   });
 
-  ownerRouter.post("/expenses/accounts/injections", requireFeatureEnabled("expenses"), requireSalonPermission("expenses", "create"), async (req, res) => {
+  ownerRouter.post("/expenses/accounts/injections", requireFeatureEnabled("expenses"), requireCafePermission("expenses", "create"), async (req, res) => {
     const { accountMode, paymentMode, amount, note } = req.body || {};
     if (!accountMode || !["CASH", "BANK", "WALLET"].includes(String(accountMode))) {
       return res.status(400).json({ message: "accountMode must be CASH, BANK, or WALLET" });
@@ -387,7 +387,7 @@ export const registerOperationsRoutes = (ownerRouter) => {
     const injections = getInjections();
     const newInjection = {
       id: "inj-" + crypto.randomUUID(),
-      salonId: req.salonId,
+      cafeId: req.cafeId,
       accountMode: String(accountMode),
       paymentMode: String(paymentMode),
       amount: numAmount,
@@ -399,13 +399,13 @@ export const registerOperationsRoutes = (ownerRouter) => {
     res.status(201).json(newInjection);
   });
 
-  ownerRouter.get("/expenses/:id", requireFeatureEnabled("expenses"), requireSalonPermission("expenses", "view"), async (req, res) => {
-    const row = await prisma.expense.findFirst({ where: { id: req.params.id, salonId: req.salonId }, include: { branch: true, category: true, vendor: true } });
+  ownerRouter.get("/expenses/:id", requireFeatureEnabled("expenses"), requireCafePermission("expenses", "view"), async (req, res) => {
+    const row = await prisma.expense.findFirst({ where: { id: req.params.id, cafeId: req.cafeId }, include: { branch: true, category: true, vendor: true } });
     if (!row) return res.status(404).json({ message: "Expense not found" });
     res.json(row);
   });
-  ownerRouter.patch("/expenses/:id", requireFeatureEnabled("expenses"), requireSalonPermission("expenses", "edit"), validate(schemas.expense), async (req, res) => {
-    const row = await prisma.expense.findFirst({ where: { id: req.params.id, salonId: req.salonId } });
+  ownerRouter.patch("/expenses/:id", requireFeatureEnabled("expenses"), requireCafePermission("expenses", "edit"), validate(schemas.expense), async (req, res) => {
+    const row = await prisma.expense.findFirst({ where: { id: req.params.id, cafeId: req.cafeId } });
     if (!row) return res.status(404).json({ message: "Expense not found" });
     res.json(await prisma.expense.update({
       where: { id: row.id },
@@ -424,31 +424,31 @@ export const registerOperationsRoutes = (ownerRouter) => {
       }
     }));
   });
-  ownerRouter.patch("/expenses/:id/approve", requireFeatureEnabled("expenses"), requireSalonPermission("expenses", "approve"), validate(schemas.expenseApproval), async (req, res) => {
-    const row = await prisma.expense.findFirst({ where: { id: req.params.id, salonId: req.salonId } });
+  ownerRouter.patch("/expenses/:id/approve", requireFeatureEnabled("expenses"), requireCafePermission("expenses", "approve"), validate(schemas.expenseApproval), async (req, res) => {
+    const row = await prisma.expense.findFirst({ where: { id: req.params.id, cafeId: req.cafeId } });
     if (!row) return res.status(404).json({ message: "Expense not found" });
     const updated = await prisma.expense.update({
       where: { id: row.id },
       data: { status: "APPROVED", approvalNote: req.body.approvalNote || null, approvedByMembershipId: req.user.membershipId || null }
     });
-    await createAuditLog({ salonId: req.salonId, actorUserId: req.user.userId, actorMembershipId: req.user.membershipId, module: "EXPENSES", action: "APPROVED", entityType: "Expense", entityId: updated.id, summary: `Expense ${updated.title} approved` });
+    await createAuditLog({ cafeId: req.cafeId, actorUserId: req.user.userId, actorMembershipId: req.user.membershipId, module: "EXPENSES", action: "APPROVED", entityType: "Expense", entityId: updated.id, summary: `Expense ${updated.title} approved` });
     res.json(updated);
   });
-  ownerRouter.patch("/expenses/:id/reject", requireFeatureEnabled("expenses"), requireSalonPermission("expenses", "approve"), validate(schemas.expenseApproval), async (req, res) => {
-    const row = await prisma.expense.findFirst({ where: { id: req.params.id, salonId: req.salonId } });
+  ownerRouter.patch("/expenses/:id/reject", requireFeatureEnabled("expenses"), requireCafePermission("expenses", "approve"), validate(schemas.expenseApproval), async (req, res) => {
+    const row = await prisma.expense.findFirst({ where: { id: req.params.id, cafeId: req.cafeId } });
     if (!row) return res.status(404).json({ message: "Expense not found" });
     res.json(await prisma.expense.update({ where: { id: row.id }, data: { status: "REJECTED", approvalNote: req.body.approvalNote || null, approvedByMembershipId: req.user.membershipId || null } }));
   });
 
-  ownerRouter.delete("/expenses/:id", requireFeatureEnabled("expenses"), requireSalonPermission("expenses", "edit"), async (req, res) => {
-    const row = await prisma.expense.findFirst({ where: { id: req.params.id, salonId: req.salonId } });
+  ownerRouter.delete("/expenses/:id", requireFeatureEnabled("expenses"), requireCafePermission("expenses", "edit"), async (req, res) => {
+    const row = await prisma.expense.findFirst({ where: { id: req.params.id, cafeId: req.cafeId } });
     if (!row) return res.status(404).json({ message: "Expense not found" });
     await prisma.expense.delete({ where: { id: row.id } });
-    await createAuditLog({ salonId: req.salonId, actorUserId: req.user.userId, actorMembershipId: req.user.membershipId, module: "EXPENSES", action: "EXPENSE_DELETED", entityType: "Expense", entityId: row.id, summary: `Expense "${row.title}" (₹${row.amount}) deleted` });
+    await createAuditLog({ cafeId: req.cafeId, actorUserId: req.user.userId, actorMembershipId: req.user.membershipId, module: "EXPENSES", action: "EXPENSE_DELETED", entityType: "Expense", entityId: row.id, summary: `Expense "${row.title}" (₹${row.amount}) deleted` });
     res.json({ message: "Expense deleted" });
   });
 
-  ownerRouter.get("/attendance", requireFeatureEnabled("attendance"), requireSalonPermission("attendance", "view"), async (req, res) => {
+  ownerRouter.get("/attendance", requireFeatureEnabled("attendance"), requireCafePermission("attendance", "view"), async (req, res) => {
     const q = String(req.query.q || "").trim();
     const branchId = req.query.branchId ? String(req.query.branchId) : null;
     const status = String(req.query.status || "").trim();
@@ -457,16 +457,16 @@ export const registerOperationsRoutes = (ownerRouter) => {
     const limit = Math.min(100, Math.max(1, parseInt(req.query.limit) || 50));
     const skip = (page - 1) * limit;
     const where = {
-      salonId: req.salonId,
+      cafeId: req.cafeId,
       ...(branchId ? { branchId } : {}),
       ...(status ? { status } : {}),
       ...(date ? { attendanceDate: { gte: startOfAttendanceDay(date), lt: endOfAttendanceDay(date) } } : {}),
-      ...(q ? { userSalon: { is: { user: { is: { name: { contains: q, mode: "insensitive" } } } } } } : {})
+      ...(q ? { userCafe: { is: { user: { is: { name: { contains: q, mode: "insensitive" } } } } } } : {})
     };
     const [rows, total] = await Promise.all([
       prisma.attendanceRecord.findMany({
         where,
-        include: { userSalon: { include: { user: true } }, branch: true },
+        include: { userCafe: { include: { user: true } }, branch: true },
         orderBy: [{ attendanceDate: "desc" }, { checkInAt: "desc" }],
         skip,
         take: limit
@@ -475,11 +475,11 @@ export const registerOperationsRoutes = (ownerRouter) => {
     ]);
     res.json({ rows, total, page, limit, totalPages: Math.ceil(total / limit) });
   });
-  ownerRouter.get("/attendance/settings", requireFeatureEnabled("attendance"), requireSalonPermission("attendance", "view"), async (req, res) => {
-    res.json(await getAttendanceSettings(req.salonId));
+  ownerRouter.get("/attendance/settings", requireFeatureEnabled("attendance"), requireCafePermission("attendance", "view"), async (req, res) => {
+    res.json(await getAttendanceSettings(req.cafeId));
   });
-  ownerRouter.post("/attendance/settings", requireFeatureEnabled("attendance"), requireSalonPermission("attendance", "edit"), validate(schemas.attendanceSettings), async (req, res) => {
-    const existing = await prisma.salonSetting.findFirst({ where: { salonId: req.salonId, branchId: null } });
+  ownerRouter.post("/attendance/settings", requireFeatureEnabled("attendance"), requireCafePermission("attendance", "edit"), validate(schemas.attendanceSettings), async (req, res) => {
+    const existing = await prisma.cafeSetting.findFirst({ where: { cafeId: req.cafeId, branchId: null } });
     const advancedSettings = {
       ...(existing?.advancedSettings || {}),
       attendanceSettings: {
@@ -488,22 +488,22 @@ export const registerOperationsRoutes = (ownerRouter) => {
       }
     };
     const row = existing
-      ? await prisma.salonSetting.update({ where: { id: existing.id }, data: { advancedSettings } })
-      : await prisma.salonSetting.create({ data: { salonId: req.salonId, branchId: null, advancedSettings } });
+      ? await prisma.cafeSetting.update({ where: { id: existing.id }, data: { advancedSettings } })
+      : await prisma.cafeSetting.create({ data: { cafeId: req.cafeId, branchId: null, advancedSettings } });
     await createAuditLog({
-      salonId: req.salonId,
+      cafeId: req.cafeId,
       actorUserId: req.user.userId,
       actorMembershipId: req.user.membershipId,
       module: "ATTENDANCE",
       action: "SETTINGS_UPDATED",
-      entityType: "SalonSetting",
+      entityType: "CafeSetting",
       entityId: row.id,
       summary: "Attendance settings updated",
       metadata: { attendanceSettings: advancedSettings.attendanceSettings }
     });
     res.status(201).json(advancedSettings.attendanceSettings);
   });
-  ownerRouter.get("/attendance/summary", requireFeatureEnabled("attendance"), requireSalonPermission("attendance", "view"), async (req, res) => {
+  ownerRouter.get("/attendance/summary", requireFeatureEnabled("attendance"), requireCafePermission("attendance", "view"), async (req, res) => {
     try {
       const targetDate = startOfAttendanceDay(req.query.date || new Date());
       const targetEnd = endOfAttendanceDay(targetDate);
@@ -511,24 +511,24 @@ export const registerOperationsRoutes = (ownerRouter) => {
       const staffBranchFilter = branchId ? { OR: [{ branchId }, { branchId: null }] } : {};
       const recordBranchFilter = branchId ? { branchId } : {};
       const [allStaff, records, leaves] = await Promise.all([
-        prisma.userSalon.findMany({
-          where: { salonId: req.salonId, isArchived: false, ...staffBranchFilter, user: { isActive: true } },
+        prisma.userCafe.findMany({
+          where: { cafeId: req.cafeId, isArchived: false, ...staffBranchFilter, user: { isActive: true } },
           include: { user: true }
         }),
         prisma.attendanceRecord.findMany({
-          where: { salonId: req.salonId, ...recordBranchFilter, attendanceDate: { gte: targetDate, lt: targetEnd } }
+          where: { cafeId: req.cafeId, ...recordBranchFilter, attendanceDate: { gte: targetDate, lt: targetEnd } }
         }),
         prisma.leaveRequest.findMany({
           where: {
-            salonId: req.salonId,
+            cafeId: req.cafeId,
             status: "APPROVED",
             startDate: { lt: targetEnd },
             endDate: { gte: targetDate }
           }
         })
       ]);
-      const leaveSet = new Set(leaves.map((row) => row.userSalonId));
-      const recordMap = new Map(records.map((row) => [row.userSalonId, row]));
+      const leaveSet = new Set(leaves.map((row) => row.userCafeId));
+      const recordMap = new Map(records.map((row) => [row.userCafeId, row]));
       const absentToday = allStaff.filter((row) => !leaveSet.has(row.id) && !recordMap.has(row.id)).length;
       res.json({
         totalStaff: allStaff.length,
@@ -544,15 +544,15 @@ export const registerOperationsRoutes = (ownerRouter) => {
       res.json({ totalStaff: 0, presentToday: 0, absentToday: 0, lateStaff: 0, currentlyWorking: 0, completedShift: 0, onLeave: 0 });
     }
   });
-  ownerRouter.get("/attendance/day-sheet", requireFeatureEnabled("attendance"), requireSalonPermission("attendance", "view"), async (req, res) => {
+  ownerRouter.get("/attendance/day-sheet", requireFeatureEnabled("attendance"), requireCafePermission("attendance", "view"), async (req, res) => {
     try {
     const targetDate = startOfAttendanceDay(req.query.date || new Date());
     if (isNaN(targetDate.getTime())) return res.json({ date: new Date(), rows: [] });
     const targetEnd = endOfAttendanceDay(targetDate);
     const branchId = req.query.branchId ? String(req.query.branchId) : null;
-    const staffRows = await prisma.userSalon.findMany({
+    const staffRows = await prisma.userCafe.findMany({
       where: {
-        salonId: req.salonId,
+        cafeId: req.cafeId,
         isArchived: false,
         ...(branchId ? { OR: [{ branchId }, { branchId: null }] } : {}),
         user: { isActive: true }
@@ -562,7 +562,7 @@ export const registerOperationsRoutes = (ownerRouter) => {
     });
     const attendanceRows = await prisma.attendanceRecord.findMany({
       where: {
-        salonId: req.salonId,
+        cafeId: req.cafeId,
         ...(branchId ? { branchId } : {}),
         attendanceDate: { gte: targetDate, lt: targetEnd }
       },
@@ -570,20 +570,20 @@ export const registerOperationsRoutes = (ownerRouter) => {
     });
     const leaveRows = await prisma.leaveRequest.findMany({
       where: {
-        salonId: req.salonId,
+        cafeId: req.cafeId,
         status: "APPROVED",
         startDate: { lt: targetEnd },
         endDate: { gte: targetDate }
       }
     });
-    const attendanceMap = new Map(attendanceRows.map((row) => [row.userSalonId, row]));
-    const leaveSet = new Set(leaveRows.map((row) => row.userSalonId));
+    const attendanceMap = new Map(attendanceRows.map((row) => [row.userCafeId, row]));
+    const leaveSet = new Set(leaveRows.map((row) => row.userCafeId));
     const rows = staffRows.map((staff) => {
       const attendanceRow = attendanceMap.get(staff.id) || null;
       if (attendanceRow) {
         return {
           type: "ATTENDANCE",
-          userSalonId: staff.id,
+          userCafeId: staff.id,
           staffName: staff.user?.name || staff.id,
           branchName: attendanceRow.branch?.name || staff.branch?.name || "",
           status: attendanceRow.status,
@@ -596,7 +596,7 @@ export const registerOperationsRoutes = (ownerRouter) => {
       if (leaveSet.has(staff.id)) {
         return {
           type: "LEAVE",
-          userSalonId: staff.id,
+          userCafeId: staff.id,
           staffName: staff.user?.name || staff.id,
           branchName: staff.branch?.name || "",
           status: "LEAVE",
@@ -608,7 +608,7 @@ export const registerOperationsRoutes = (ownerRouter) => {
       }
       return {
         type: "ABSENT",
-        userSalonId: staff.id,
+        userCafeId: staff.id,
         staffName: staff.user?.name || staff.id,
         branchName: staff.branch?.name || "",
         status: "ABSENT",
@@ -624,7 +624,7 @@ export const registerOperationsRoutes = (ownerRouter) => {
       res.json({ date: new Date(), rows: [] });
     }
   });
-  ownerRouter.get("/attendance/reports", requireFeatureEnabled("attendance"), requireSalonPermission("attendance", "view"), async (req, res) => {
+  ownerRouter.get("/attendance/reports", requireFeatureEnabled("attendance"), requireCafePermission("attendance", "view"), async (req, res) => {
     try {
     const period = ["daily", "weekly", "monthly"].includes(String(req.query.period || "").toLowerCase())
       ? String(req.query.period).toLowerCase()
@@ -633,7 +633,7 @@ export const registerOperationsRoutes = (ownerRouter) => {
     const refDate = req.query.date || new Date();
     if (isNaN(new Date(refDate).getTime())) return res.json({ period, rows: [], summary: {} });
     res.json(await buildAttendanceReportDataset({
-      salonId: req.salonId,
+      cafeId: req.cafeId,
       branchId,
       period,
       referenceDate: refDate
@@ -643,14 +643,14 @@ export const registerOperationsRoutes = (ownerRouter) => {
       res.json({ period: req.query.period || "daily", rows: [], summary: {} });
     }
   });
-  ownerRouter.get("/attendance/reports/export.xlsx", requireFeatureEnabled("attendance"), requireSalonPermission("attendance", "view"), async (req, res) => {
+  ownerRouter.get("/attendance/reports/export.xlsx", requireFeatureEnabled("attendance"), requireCafePermission("attendance", "view"), async (req, res) => {
     try {
     const period = ["daily", "weekly", "monthly"].includes(String(req.query.period || "").toLowerCase())
       ? String(req.query.period).toLowerCase()
       : "daily";
     const branchId = req.query.branchId ? String(req.query.branchId) : null;
     const report = await buildAttendanceReportDataset({
-      salonId: req.salonId,
+      cafeId: req.cafeId,
       branchId,
       period,
       referenceDate: req.query.date || new Date()
@@ -692,14 +692,14 @@ export const registerOperationsRoutes = (ownerRouter) => {
       res.status(500).json({ message: "Failed to generate Excel report" });
     }
   });
-  ownerRouter.get("/attendance/reports/export.pdf", requireFeatureEnabled("attendance"), requireSalonPermission("attendance", "view"), async (req, res) => {
+  ownerRouter.get("/attendance/reports/export.pdf", requireFeatureEnabled("attendance"), requireCafePermission("attendance", "view"), async (req, res) => {
     try {
     const period = ["daily", "weekly", "monthly"].includes(String(req.query.period || "").toLowerCase())
       ? String(req.query.period).toLowerCase()
       : "daily";
     const branchId = req.query.branchId ? String(req.query.branchId) : null;
     const report = await buildAttendanceReportDataset({
-      salonId: req.salonId,
+      cafeId: req.cafeId,
       branchId,
       period,
       referenceDate: req.query.date || new Date()
@@ -759,11 +759,11 @@ export const registerOperationsRoutes = (ownerRouter) => {
       res.status(500).json({ message: "Failed to generate PDF report" });
     }
   });
-  ownerRouter.get("/attendance/records/:id", requireFeatureEnabled("attendance"), requireSalonPermission("attendance", "view"), async (req, res) => {
+  ownerRouter.get("/attendance/records/:id", requireFeatureEnabled("attendance"), requireCafePermission("attendance", "view"), async (req, res) => {
     const row = await prisma.attendanceRecord.findFirst({
-      where: { id: req.params.id, salonId: req.salonId },
+      where: { id: req.params.id, cafeId: req.cafeId },
       include: {
-        userSalon: { include: { user: true, branch: true } },
+        userCafe: { include: { user: true, branch: true } },
         branch: true,
         createdByMembership: { include: { user: true } },
         manualEditedByMembership: { include: { user: true } }
@@ -771,15 +771,15 @@ export const registerOperationsRoutes = (ownerRouter) => {
     });
     if (!row) return res.status(404).json({ message: "Attendance record not found" });
     const auditLogs = await prisma.auditLog.findMany({
-      where: { salonId: req.salonId, module: "ATTENDANCE", entityType: "AttendanceRecord", entityId: row.id },
+      where: { cafeId: req.cafeId, module: "ATTENDANCE", entityType: "AttendanceRecord", entityId: row.id },
       include: { actorMembership: { include: { user: true } } },
       orderBy: { createdAt: "desc" }
     });
     res.json({ ...row, auditLogs });
   });
-  ownerRouter.post("/attendance", requireFeatureEnabled("attendance"), requireSalonPermission("attendance", "create"), validate(schemas.attendance), async (req, res) => {
+  ownerRouter.post("/attendance", requireFeatureEnabled("attendance"), requireCafePermission("attendance", "create"), validate(schemas.attendance), async (req, res) => {
     try {
-    const settings = await getAttendanceSettings(req.salonId);
+    const settings = await getAttendanceSettings(req.cafeId);
     const attendanceDate = startOfAttendanceDay(req.body.attendanceDate || req.body.checkInAt || new Date());
     const checkInAt = toDate(req.body.checkInAt) || new Date();
     const checkOutAt = toDate(req.body.checkOutAt);
@@ -787,9 +787,9 @@ export const registerOperationsRoutes = (ownerRouter) => {
     const status = req.body.status || resolveAttendanceStatus({ attendanceDate, checkInAt, checkOutAt, workedMinutes, settings });
     const created = await prisma.attendanceRecord.create({
       data: {
-        salonId: req.salonId,
+        cafeId: req.cafeId,
         branchId: req.body.branchId || null,
-        userSalonId: req.body.userSalonId,
+        userCafeId: req.body.userCafeId,
         createdByMembershipId: req.user.membershipId || null,
         attendanceDate,
         status,
@@ -811,14 +811,14 @@ export const registerOperationsRoutes = (ownerRouter) => {
       }
     });
     await createAuditLog({
-      salonId: req.salonId,
+      cafeId: req.cafeId,
       actorUserId: req.user.userId,
       actorMembershipId: req.user.membershipId,
       module: "ATTENDANCE",
       action: "MANUAL_CREATE",
       entityType: "AttendanceRecord",
       entityId: created.id,
-      summary: `Attendance manually created for ${created.userSalonId}`,
+      summary: `Attendance manually created for ${created.userCafeId}`,
       metadata: {
         attendanceDate: created.attendanceDate,
         status: created.status,
@@ -833,13 +833,13 @@ export const registerOperationsRoutes = (ownerRouter) => {
       res.status(500).json({ message: "Could not create attendance record" });
     }
   });
-  ownerRouter.post("/attendance/check-in", requireFeatureEnabled("attendance"), requireSalonPermission("attendance", "create"), validate(schemas.attendance), async (req, res) => {
+  ownerRouter.post("/attendance/check-in", requireFeatureEnabled("attendance"), requireCafePermission("attendance", "create"), validate(schemas.attendance), async (req, res) => {
     try {
       res.status(201).json(await prisma.attendanceRecord.create({
         data: {
-          salonId: req.salonId,
+          cafeId: req.cafeId,
           branchId: req.body.branchId || null,
-          userSalonId: req.body.userSalonId,
+          userCafeId: req.body.userCafeId,
           createdByMembershipId: req.user.membershipId || null,
           attendanceDate: startOfAttendanceDay(new Date()),
           status: "WORKING",
@@ -853,7 +853,7 @@ export const registerOperationsRoutes = (ownerRouter) => {
     }
   });
   const requireSelfAttendancePermission = (action) => (req, res, next) => {
-    if (req.user.systemRole === "SUPER_ADMIN" || req.user.systemRole === "SALON_OWNER" || req.user.salonRole === "SALON_OWNER") return next();
+    if (req.user.systemRole === "SUPER_ADMIN" || req.user.systemRole === "CAFE_OWNER" || req.user.cafeRole === "CAFE_OWNER") return next();
     const perms = req.user.permissions || {};
     if (perms["attendance"]?.includes(action) || perms["myAttendance"]?.includes(action)) return next();
     return res.status(403).json({ message: `No permission: attendance.${action}` });
@@ -861,30 +861,30 @@ export const registerOperationsRoutes = (ownerRouter) => {
 
   ownerRouter.post("/attendance/check-in-self", requireFeatureEnabled("attendance"), requireSelfAttendancePermission("create"), validate(schemas.attendanceSelfAction), async (req, res) => {
     try {
-      const membership = await prisma.userSalon.findFirst({
-        where: { id: req.user.membershipId, salonId: req.salonId, isArchived: false },
+      const membership = await prisma.userCafe.findFirst({
+        where: { id: req.user.membershipId, cafeId: req.cafeId, isArchived: false },
         include: { branch: true }
       });
       if (!membership) return res.status(404).json({ message: "Staff profile not found" });
       if (!membership.attendanceEnabled) {
-        return res.status(400).json({ message: "Attendance biometric is not configured by the salon owner yet." });
+        return res.status(400).json({ message: "Attendance biometric is not configured by the cafe owner yet." });
       }
       if (!req.body.selfieUrl) return res.status(400).json({ message: "Camera permission is required." });
       if (!membership.branchId || !membership.branch) {
         const fallbackBranch = await prisma.branch.findFirst({
-          where: { salonId: req.salonId, isActive: true },
+          where: { cafeId: req.cafeId, isActive: true },
           orderBy: { createdAt: "asc" }
         });
         if (fallbackBranch) {
-          await prisma.userSalon.update({ where: { id: membership.id }, data: { branchId: fallbackBranch.id } });
+          await prisma.userCafe.update({ where: { id: membership.id }, data: { branchId: fallbackBranch.id } });
           membership.branchId = fallbackBranch.id;
           membership.branch = fallbackBranch;
         }
       }
       const existing = await prisma.attendanceRecord.findFirst({
         where: {
-          salonId: req.salonId,
-          userSalonId: membership.id,
+          cafeId: req.cafeId,
+          userCafeId: membership.id,
           attendanceDate: { gte: startOfAttendanceDay(new Date()), lt: endOfAttendanceDay(new Date()) }
         }
       });
@@ -901,14 +901,14 @@ export const registerOperationsRoutes = (ownerRouter) => {
         });
         distance = geoResult.distance;
         geoStatus = geoResult.geoStatus;
-        if (isAccurateGPS && geoStatus === "OUTSIDE") return res.status(400).json({ message: `You are ${Math.round(distance)}m from the salon. Allowed radius: ${Math.round(Number(membership.branch?.geofenceRadiusMeters || 200))}m. Please move closer.` });
+        if (isAccurateGPS && geoStatus === "OUTSIDE") return res.status(400).json({ message: `You are ${Math.round(distance)}m from the cafe. Allowed radius: ${Math.round(Number(membership.branch?.geofenceRadiusMeters || 200))}m. Please move closer.` });
       }
       const now = new Date();
       const created = await prisma.attendanceRecord.create({
         data: {
-          salonId: req.salonId,
+          cafeId: req.cafeId,
           branchId: membership.branchId,
-          userSalonId: membership.id,
+          userCafeId: membership.id,
           createdByMembershipId: membership.id,
           attendanceDate: startOfAttendanceDay(now),
           status: "WORKING",
@@ -922,10 +922,10 @@ export const registerOperationsRoutes = (ownerRouter) => {
           note: req.body.note || null,
           adminRemark: `Check-in distance ${Math.round(distance)}m`
         },
-        include: { branch: true, userSalon: { include: { user: true } } }
+        include: { branch: true, userCafe: { include: { user: true } } }
       });
       createAuditLog({
-        salonId: req.salonId,
+        cafeId: req.cafeId,
         actorUserId: req.user.userId,
         actorMembershipId: membership.id,
         module: "ATTENDANCE",
@@ -943,19 +943,19 @@ export const registerOperationsRoutes = (ownerRouter) => {
       res.status(500).json({ message: "Failed to record attendance" });
     }
   });
-  ownerRouter.post("/attendance/check-out", requireFeatureEnabled("attendance"), requireSalonPermission("attendance", "edit"), validate(schemas.attendance), async (req, res) => {
+  ownerRouter.post("/attendance/check-out", requireFeatureEnabled("attendance"), requireCafePermission("attendance", "edit"), validate(schemas.attendance), async (req, res) => {
     try {
       const today = startOfAttendanceDay(new Date());
       const tomorrow = endOfAttendanceDay(new Date());
       const row = await prisma.attendanceRecord.findFirst({
-        where: { salonId: req.salonId, userSalonId: req.body.userSalonId, checkOutAt: null, attendanceDate: { gte: today, lt: tomorrow } },
+        where: { cafeId: req.cafeId, userCafeId: req.body.userCafeId, checkOutAt: null, attendanceDate: { gte: today, lt: tomorrow } },
         orderBy: { checkInAt: "desc" }
       });
       if (!row || row.checkOutAt) return res.status(404).json({ message: "Open attendance record not found" });
       const checkOutAt = new Date();
       if (new Date(checkOutAt) <= new Date(row.checkInAt)) return res.status(400).json({ message: "Check-out time cannot be before check-in time." });
       const workedMinutes = roundMinutesDiff(row.checkInAt, checkOutAt);
-      const settings = await getAttendanceSettings(req.salonId);
+      const settings = await getAttendanceSettings(req.cafeId);
       const overtimeThreshold = Number(settings.overtimeThresholdMinutes || DEFAULT_ATTENDANCE_SETTINGS.overtimeThresholdMinutes);
       const overtimeMinutes = settings.overtimeEnabled && workedMinutes > overtimeThreshold ? workedMinutes - overtimeThreshold : 0;
       const status = resolveAttendanceStatus({ attendanceDate: row.attendanceDate, checkInAt: row.checkInAt, checkOutAt, workedMinutes, settings });
@@ -968,23 +968,23 @@ export const registerOperationsRoutes = (ownerRouter) => {
   ownerRouter.post("/attendance/check-out-self", requireFeatureEnabled("attendance"), requireSelfAttendancePermission("edit"), validate(schemas.attendanceSelfAction), async (req, res) => {
     try {
       const [membership, settings] = await Promise.all([
-        prisma.userSalon.findFirst({
-          where: { id: req.user.membershipId, salonId: req.salonId, isArchived: false },
+        prisma.userCafe.findFirst({
+          where: { id: req.user.membershipId, cafeId: req.cafeId, isArchived: false },
           include: { branch: true }
         }),
-        getAttendanceSettings(req.salonId)
+        getAttendanceSettings(req.cafeId)
       ]);
       if (!membership) return res.status(404).json({ message: "Staff profile not found" });
       if (!membership.attendanceEnabled) {
-        return res.status(400).json({ message: "Attendance biometric is not configured by the salon owner yet." });
+        return res.status(400).json({ message: "Attendance biometric is not configured by the cafe owner yet." });
       }
       if (!membership.branchId || !membership.branch) {
         const fallbackBranch = await prisma.branch.findFirst({
-          where: { salonId: req.salonId, isActive: true },
+          where: { cafeId: req.cafeId, isActive: true },
           orderBy: { createdAt: "asc" }
         });
         if (fallbackBranch) {
-          await prisma.userSalon.update({ where: { id: membership.id }, data: { branchId: fallbackBranch.id } });
+          await prisma.userCafe.update({ where: { id: membership.id }, data: { branchId: fallbackBranch.id } });
           membership.branchId = fallbackBranch.id;
           membership.branch = fallbackBranch;
         }
@@ -993,7 +993,7 @@ export const registerOperationsRoutes = (ownerRouter) => {
       const today = startOfAttendanceDay(new Date());
       const tomorrow = endOfAttendanceDay(new Date());
       const row = await prisma.attendanceRecord.findFirst({
-        where: { salonId: req.salonId, userSalonId: membership.id, checkOutAt: null, attendanceDate: { gte: today, lt: tomorrow } },
+        where: { cafeId: req.cafeId, userCafeId: membership.id, checkOutAt: null, attendanceDate: { gte: today, lt: tomorrow } },
         orderBy: { checkInAt: "desc" }
       });
       if (!row) return res.status(404).json({ message: "Open attendance record not found" });
@@ -1009,7 +1009,7 @@ export const registerOperationsRoutes = (ownerRouter) => {
         });
         distance = geoResult.distance;
         geoStatus = geoResult.geoStatus;
-        if (isAccurateGPS && geoStatus === "OUTSIDE") return res.status(400).json({ message: `You are ${Math.round(distance)}m from the salon. Allowed radius: ${Math.round(Number(membership.branch?.geofenceRadiusMeters || 200))}m. Please move closer.` });
+        if (isAccurateGPS && geoStatus === "OUTSIDE") return res.status(400).json({ message: `You are ${Math.round(distance)}m from the cafe. Allowed radius: ${Math.round(Number(membership.branch?.geofenceRadiusMeters || 200))}m. Please move closer.` });
       }
       const checkOutAt = new Date();
       if (new Date(checkOutAt) <= new Date(row.checkInAt)) return res.status(400).json({ message: "Check-out time cannot be before check-in time." });
@@ -1034,7 +1034,7 @@ export const registerOperationsRoutes = (ownerRouter) => {
         }
       });
       createAuditLog({
-        salonId: req.salonId,
+        cafeId: req.cafeId,
         actorUserId: req.user.userId,
         actorMembershipId: membership.id,
         module: "ATTENDANCE",
@@ -1051,17 +1051,17 @@ export const registerOperationsRoutes = (ownerRouter) => {
       res.status(500).json({ message: "Failed to complete check-out" });
     }
   });
-  ownerRouter.get("/my-attendance", requireFeatureEnabled("attendance"), requireSalonPermission("attendance", "view"), async (req, res) => {
+  ownerRouter.get("/my-attendance", requireFeatureEnabled("attendance"), requireCafePermission("attendance", "view"), async (req, res) => {
     res.json(await prisma.attendanceRecord.findMany({
-      where: { salonId: req.salonId, userSalonId: req.user.membershipId },
+      where: { cafeId: req.cafeId, userCafeId: req.user.membershipId },
       include: { branch: true },
       orderBy: [{ attendanceDate: "desc" }, { checkInAt: "desc" }]
     }));
   });
-  ownerRouter.patch("/attendance/:id/manual-update", requireFeatureEnabled("attendance"), requireSalonPermission("attendance", "edit"), validate(schemas.attendanceManualUpdate), async (req, res) => {
-    const settings = await getAttendanceSettings(req.salonId);
+  ownerRouter.patch("/attendance/:id/manual-update", requireFeatureEnabled("attendance"), requireCafePermission("attendance", "edit"), validate(schemas.attendanceManualUpdate), async (req, res) => {
+    const settings = await getAttendanceSettings(req.cafeId);
     if (!settings.allowManualAttendanceEdits) return res.status(403).json({ message: "Manual attendance edits are disabled." });
-    const row = await prisma.attendanceRecord.findFirst({ where: { id: req.params.id, salonId: req.salonId } });
+    const row = await prisma.attendanceRecord.findFirst({ where: { id: req.params.id, cafeId: req.cafeId } });
     if (!row) return res.status(404).json({ message: "Attendance record not found" });
     const nextCheckInAt = req.body.checkInAt !== undefined ? toDate(req.body.checkInAt) : row.checkInAt;
     const nextCheckOutAt = req.body.checkOutAt !== undefined ? toDate(req.body.checkOutAt) : row.checkOutAt;
@@ -1090,13 +1090,13 @@ export const registerOperationsRoutes = (ownerRouter) => {
         verificationMethod: "MANUAL"
       }
     });
-    const staffProfile = await prisma.userSalon.findFirst({
-      where: { id: updated.userSalonId },
+    const staffProfile = await prisma.userCafe.findFirst({
+      where: { id: updated.userCafeId },
       include: { user: true }
     });
     const staffName = staffProfile?.user?.name || "Unknown";
     await createAuditLog({
-      salonId: req.salonId,
+      cafeId: req.cafeId,
       actorUserId: req.user.userId,
       actorMembershipId: req.user.membershipId,
       module: "ATTENDANCE",
@@ -1128,41 +1128,41 @@ export const registerOperationsRoutes = (ownerRouter) => {
     });
     res.json(updated);
   });
-  ownerRouter.get("/attendance/:staffId", requireFeatureEnabled("attendance"), requireSalonPermission("attendance", "view"), async (req, res) => {
+  ownerRouter.get("/attendance/:staffId", requireFeatureEnabled("attendance"), requireCafePermission("attendance", "view"), async (req, res) => {
     res.json(await prisma.attendanceRecord.findMany({
-      where: { salonId: req.salonId, userSalonId: req.params.staffId },
+      where: { cafeId: req.cafeId, userCafeId: req.params.staffId },
       include: { branch: true },
       orderBy: [{ attendanceDate: "desc" }, { checkInAt: "desc" }]
     }));
   });
 
-  ownerRouter.get("/leaves", requireFeatureEnabled("leaves"), requireSalonPermission("leaves", "view"), async (req, res) => {
+  ownerRouter.get("/leaves", requireFeatureEnabled("leaves"), requireCafePermission("leaves", "view"), async (req, res) => {
     const q = String(req.query.q || "").trim();
     const status = String(req.query.status || "").trim();
     const branchId = req.query.branchId ? String(req.query.branchId) : null;
     const userSalonFilter = branchId && q
-      ? { userSalon: { is: { OR: [{ branchId }, { branchId: null }], user: { is: { name: { contains: q, mode: "insensitive" } } } } } }
+      ? { userCafe: { is: { OR: [{ branchId }, { branchId: null }], user: { is: { name: { contains: q, mode: "insensitive" } } } } } }
       : branchId
-        ? { userSalon: { is: { OR: [{ branchId }, { branchId: null }] } } }
+        ? { userCafe: { is: { OR: [{ branchId }, { branchId: null }] } } }
         : q
-          ? { userSalon: { is: { user: { is: { name: { contains: q, mode: "insensitive" } } } } } }
+          ? { userCafe: { is: { user: { is: { name: { contains: q, mode: "insensitive" } } } } } }
           : {};
     res.json(await prisma.leaveRequest.findMany({
       where: {
-        salonId: req.salonId,
+        cafeId: req.cafeId,
         ...(status ? { status } : {}),
         ...userSalonFilter
       },
-      include: { userSalon: { include: { user: true } }, approvedByMembership: { include: { user: true } } },
+      include: { userCafe: { include: { user: true } }, approvedByMembership: { include: { user: true } } },
       orderBy: { createdAt: "desc" }
     }));
   });
-  ownerRouter.post("/leaves", requireFeatureEnabled("leaves"), requireSalonPermission("leaves", "create"), validate(schemas.leaveRequest), async (req, res) => {
-    const userSalonId = req.body.userSalonId || req.user.membershipId;
+  ownerRouter.post("/leaves", requireFeatureEnabled("leaves"), requireCafePermission("leaves", "create"), validate(schemas.leaveRequest), async (req, res) => {
+    const userCafeId = req.body.userCafeId || req.user.membershipId;
     res.status(201).json(await prisma.leaveRequest.create({
       data: {
-        salonId: req.salonId,
-        userSalonId,
+        cafeId: req.cafeId,
+        userCafeId,
         startDate: new Date(req.body.startDate),
         endDate: new Date(req.body.endDate),
         reason: req.body.reason || null,
@@ -1170,13 +1170,13 @@ export const registerOperationsRoutes = (ownerRouter) => {
       }
     }));
   });
-  ownerRouter.get("/leaves/:id", requireFeatureEnabled("leaves"), requireSalonPermission("leaves", "view"), async (req, res) => {
-    const row = await prisma.leaveRequest.findFirst({ where: { id: req.params.id, salonId: req.salonId }, include: { userSalon: { include: { user: true } } } });
+  ownerRouter.get("/leaves/:id", requireFeatureEnabled("leaves"), requireCafePermission("leaves", "view"), async (req, res) => {
+    const row = await prisma.leaveRequest.findFirst({ where: { id: req.params.id, cafeId: req.cafeId }, include: { userCafe: { include: { user: true } } } });
     if (!row) return res.status(404).json({ message: "Leave request not found" });
     res.json(row);
   });
-  ownerRouter.patch("/leaves/:id/approve", requireFeatureEnabled("leaves"), requireSalonPermission("leaves", "approve"), validate(schemas.leaveStatus), async (req, res) => {
-    const row = await prisma.leaveRequest.findFirst({ where: { id: req.params.id, salonId: req.salonId } });
+  ownerRouter.patch("/leaves/:id/approve", requireFeatureEnabled("leaves"), requireCafePermission("leaves", "approve"), validate(schemas.leaveStatus), async (req, res) => {
+    const row = await prisma.leaveRequest.findFirst({ where: { id: req.params.id, cafeId: req.cafeId } });
     if (!row) return res.status(404).json({ message: "Leave request not found" });
     const updated = await prisma.leaveRequest.update({ where: { id: row.id }, data: { status: "APPROVED", note: req.body.note || row.note, approvedByMembershipId: req.user.membershipId || null } });
     try {
@@ -1188,10 +1188,10 @@ export const registerOperationsRoutes = (ownerRouter) => {
         days.push(startOfAttendanceDay(cursor));
         cursor.setDate(cursor.getDate() + 1);
       }
-      const userSalon = await prisma.userSalon.findFirst({ where: { id: row.userSalonId }, select: { branchId: true } });
+      const userCafe = await prisma.userCafe.findFirst({ where: { id: row.userCafeId }, select: { branchId: true } });
     for (const day of days) {
         const existing = await prisma.attendanceRecord.findFirst({
-          where: { salonId: row.salonId, userSalonId: row.userSalonId, attendanceDate: day }
+          where: { cafeId: row.cafeId, userCafeId: row.userCafeId, attendanceDate: day }
         });
         if (existing) {
           if (existing.status !== "LEAVE") {
@@ -1200,9 +1200,9 @@ export const registerOperationsRoutes = (ownerRouter) => {
         } else {
           await prisma.attendanceRecord.create({
             data: {
-              salonId: row.salonId,
-              userSalonId: row.userSalonId,
-              branchId: userSalon?.branchId || null,
+              cafeId: row.cafeId,
+              userCafeId: row.userCafeId,
+              branchId: userCafe?.branchId || null,
               createdByMembershipId: req.user.membershipId || null,
               attendanceDate: day,
               status: "LEAVE",
@@ -1218,21 +1218,21 @@ export const registerOperationsRoutes = (ownerRouter) => {
     }
     res.json(updated);
   });
-  ownerRouter.patch("/leaves/:id/reject", requireFeatureEnabled("leaves"), requireSalonPermission("leaves", "approve"), validate(schemas.leaveStatus), async (req, res) => {
-    const row = await prisma.leaveRequest.findFirst({ where: { id: req.params.id, salonId: req.salonId } });
+  ownerRouter.patch("/leaves/:id/reject", requireFeatureEnabled("leaves"), requireCafePermission("leaves", "approve"), validate(schemas.leaveStatus), async (req, res) => {
+    const row = await prisma.leaveRequest.findFirst({ where: { id: req.params.id, cafeId: req.cafeId } });
     if (!row) return res.status(404).json({ message: "Leave request not found" });
     res.json(await prisma.leaveRequest.update({ where: { id: row.id }, data: { status: "REJECTED", note: req.body.note || row.note, approvedByMembershipId: req.user.membershipId || null } }));
   });
 
-  ownerRouter.get("/notifications", requireFeatureEnabled("notifications"), requireSalonPermission("notifications", "view"), async (req, res) => {
+  ownerRouter.get("/notifications", requireFeatureEnabled("notifications"), requireCafePermission("notifications", "view"), async (req, res) => {
     const q = String(req.query.q || "").trim();
     const type = String(req.query.type || "").trim();
     const isRead = req.query.isRead === "true" ? true : req.query.isRead === "false" ? false : undefined;
     res.json(await prisma.notification.findMany({
       where: {
-        salonId: req.salonId,
+        cafeId: req.cafeId,
         AND: [
-          { OR: [{ userSalonId: null }, { userSalonId: req.user.membershipId || "" }] },
+          { OR: [{ userCafeId: null }, { userCafeId: req.user.membershipId || "" }] },
           ...(q ? [{
             OR: [
               { title: { contains: q, mode: "insensitive" } },
@@ -1248,15 +1248,15 @@ export const registerOperationsRoutes = (ownerRouter) => {
       orderBy: { createdAt: "desc" }
     }));
   });
-  ownerRouter.get("/notifications/export.csv", requireFeatureEnabled("notifications"), requireSalonPermission("notifications", "view"), async (req, res) => {
+  ownerRouter.get("/notifications/export.csv", requireFeatureEnabled("notifications"), requireCafePermission("notifications", "view"), async (req, res) => {
     const q = String(req.query.q || "").trim();
     const type = String(req.query.type || "").trim();
     const isRead = req.query.isRead === "true" ? true : req.query.isRead === "false" ? false : undefined;
     const rows = await prisma.notification.findMany({
       where: {
-        salonId: req.salonId,
+        cafeId: req.cafeId,
         AND: [
-          { OR: [{ userSalonId: null }, { userSalonId: req.user.membershipId || "" }] },
+          { OR: [{ userCafeId: null }, { userCafeId: req.user.membershipId || "" }] },
           ...(q ? [{
             OR: [
               { title: { contains: q, mode: "insensitive" } },
@@ -1279,19 +1279,19 @@ export const registerOperationsRoutes = (ownerRouter) => {
     res.setHeader("Content-Disposition", "attachment; filename=\"notifications-export.csv\"");
     res.send(csv);
   });
-  ownerRouter.patch("/notifications/:id/read", requireFeatureEnabled("notifications"), requireSalonPermission("notifications", "edit"), async (req, res) => {
-    const row = await prisma.notification.findFirst({ where: { id: req.params.id, salonId: req.salonId } });
+  ownerRouter.patch("/notifications/:id/read", requireFeatureEnabled("notifications"), requireCafePermission("notifications", "edit"), async (req, res) => {
+    const row = await prisma.notification.findFirst({ where: { id: req.params.id, cafeId: req.cafeId } });
     if (!row) return res.status(404).json({ message: "Notification not found" });
     res.json(await prisma.notification.update({ where: { id: row.id }, data: { isRead: true } }));
   });
-  ownerRouter.patch("/notifications/read-all", requireFeatureEnabled("notifications"), requireSalonPermission("notifications", "edit"), async (req, res) => {
-    await prisma.notification.updateMany({ where: { salonId: req.salonId, OR: [{ userSalonId: null }, { userSalonId: req.user.membershipId || "" }] }, data: { isRead: true } });
+  ownerRouter.patch("/notifications/read-all", requireFeatureEnabled("notifications"), requireCafePermission("notifications", "edit"), async (req, res) => {
+    await prisma.notification.updateMany({ where: { cafeId: req.cafeId, OR: [{ userCafeId: null }, { userCafeId: req.user.membershipId || "" }] }, data: { isRead: true } });
     res.json({ ok: true });
   });
-  ownerRouter.post("/notifications/test-placeholder", requireFeatureEnabled("notifications"), requireSalonPermission("notifications", "create"), validate(schemas.notificationTest), async (req, res) => {
+  ownerRouter.post("/notifications/test-placeholder", requireFeatureEnabled("notifications"), requireCafePermission("notifications", "create"), validate(schemas.notificationTest), async (req, res) => {
     res.status(201).json(await createStaffNotification({
-      salonId: req.salonId,
-      userSalonId: req.body.userSalonId || null,
+      cafeId: req.cafeId,
+      userCafeId: req.body.userCafeId || null,
       title: req.body.title,
       message: req.body.message,
       linkUrl: req.body.linkUrl || null,
@@ -1299,11 +1299,11 @@ export const registerOperationsRoutes = (ownerRouter) => {
     }));
   });
 
-  ownerRouter.get("/audit-logs", requireFeatureEnabled("auditLogs"), requireSalonPermission("auditLogs", "view"), async (req, res) => {
+  ownerRouter.get("/audit-logs", requireFeatureEnabled("auditLogs"), requireCafePermission("auditLogs", "view"), async (req, res) => {
     const q = String(req.query.q || "").trim();
     res.json(await prisma.auditLog.findMany({
       where: {
-        salonId: req.salonId,
+        cafeId: req.cafeId,
         ...(req.query.module ? { module: String(req.query.module) } : {}),
         ...(req.query.action ? { action: String(req.query.action) } : {}),
         ...(q ? {
@@ -1320,11 +1320,11 @@ export const registerOperationsRoutes = (ownerRouter) => {
       orderBy: { createdAt: "desc" }
     }));
   });
-  ownerRouter.get("/audit-logs/export.csv", requireFeatureEnabled("auditLogs"), requireSalonPermission("auditLogs", "view"), async (req, res) => {
+  ownerRouter.get("/audit-logs/export.csv", requireFeatureEnabled("auditLogs"), requireCafePermission("auditLogs", "view"), async (req, res) => {
     const q = String(req.query.q || "").trim();
     const rows = await prisma.auditLog.findMany({
       where: {
-        salonId: req.salonId,
+        cafeId: req.cafeId,
         ...(req.query.module ? { module: String(req.query.module) } : {}),
         ...(req.query.action ? { action: String(req.query.action) } : {}),
         ...(q ? {

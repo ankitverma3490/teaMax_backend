@@ -5,7 +5,7 @@ import { attemptCustomerTemplateEmail } from "../../../lib/emailNotifications.js
 import { dispatchWhatsAppTemplate } from "../../../lib/whatsappService.js";
 import { checkStaffAvailability, ensureScopedBranch, ensureScopedCustomer, ensureScopedService, ensureScopedStaffMembership, getSalonSetting, logCustomerTimeline, normalizeBranchId, toAmount } from "../../../lib/phase2.js";
 import { createCustomerNotification, createStaffNotification } from "../../../lib/phase4.js";
-import { requireFeatureEnabled, requireSalonPermission } from "../../../middlewares/rbac.js";
+import { requireFeatureEnabled, requireCafePermission } from "../../../middlewares/rbac.js";
 import { schemas, validate } from "../../../middlewares/validate.js";
 import { assignAppointmentItems, buildAppointmentScope, canAccessAppointment, fetchAppointment, logAppointmentChange, nextNumber } from "./shared.js";
 
@@ -17,9 +17,9 @@ const sendRouteError = (res, error, fallbackMessage) => {
 
 /**
  * Send appointment email only if the relevant toggle is ON.
- * Also creates in-app notifications for customer and (where applicable) all salon staff.
+ * Also creates in-app notifications for customer and (where applicable) all cafe staff.
  */
-const dispatchAppointmentEvent = async (salonId, appointmentId, {
+const dispatchAppointmentEvent = async (cafeId, appointmentId, {
   toggleKey,             // e.g. "appointmentConfirmedToCustomer"
   templateType,          // e.g. "appointment_confirmation"
   ownerToggleKey = null, // e.g. "appointmentCreatedToOwner"
@@ -35,14 +35,14 @@ const dispatchAppointmentEvent = async (salonId, appointmentId, {
   skipOwnerEmail = false
 }) => {
   try {
-    const appointment = await fetchAppointment(salonId, appointmentId);
+    const appointment = await fetchAppointment(cafeId, appointmentId);
     if (!appointment) return { skipped: true, reason: "appointment-not-found" };
 
     // Direct WhatsApp dispatch whenever customer phone exists
     const customerPhone = appointment?.customer?.phone;
     if (customerPhone) {
       dispatchWhatsAppTemplate({
-        salonId,
+        cafeId,
         branchId: branchId || appointment.branchId,
         to: customerPhone,
         templateType,
@@ -56,7 +56,7 @@ const dispatchAppointmentEvent = async (salonId, appointmentId, {
       }).catch((waErr) => console.error(`[WhatsApp Appt Event Error] ${templateType}:`, waErr.message));
     }
 
-    const { isOn, emailEnabled } = await getNotificationToggles(salonId, branchId || appointment.branchId);
+    const { isOn, emailEnabled } = await getNotificationToggles(cafeId, branchId || appointment.branchId);
 
     // Master switch: if messageForAppointments is OFF, suppress all appointment notifications
     if (!isOn("messageForAppointments") && !forceCustomerEmail && !forceOwnerEmail) return { skipped: true, reason: "messageForAppointments-disabled" };
@@ -65,7 +65,7 @@ const dispatchAppointmentEvent = async (salonId, appointmentId, {
     const customerEmail = appointment?.customer?.email || "";
     if (!skipCustomerEmail && (forceCustomerEmail || (toggleKey && isOn(toggleKey)))) {
       await attemptCustomerTemplateEmail({
-        salonId,
+        cafeId,
         toEmail: customerEmail,
         templateType,
         context: { appointmentId, customerId: appointment.customerId, customerPhone: appointment?.customer?.phone, customerName: appointment?.customer?.name }
@@ -81,34 +81,34 @@ const dispatchAppointmentEvent = async (salonId, appointmentId, {
         feedback_follow_up: "Feedback Request"
       };
       await createCustomerNotification({
-        salonId,
+        cafeId,
         customerId: appointment.customerId,
         title: labelMap[templateType] || "Appointment Update",
         message: `Your appointment at ${new Date(appointment.startAt).toLocaleString()} has been updated.`
       }).catch(() => {});
     }
 
-    // 3. Owner / salon-wide in-app notification + email
+    // 3. Owner / cafe-wide in-app notification + email
     if (!skipOwnerEmail && (forceOwnerEmail || (ownerToggleKey && isOn(ownerToggleKey))) && ownerTitle) {
       await createStaffNotification({
-        salonId,
-        userSalonId: null, // null = broadcast to all staff with access
+        cafeId,
+        userCafeId: null, // null = broadcast to all staff with access
         title: ownerTitle,
         message: ownerMessage || ownerTitle,
         type: "APPOINTMENT",
         linkUrl: `/admin/appointments/${appointmentId}`
       }).catch(() => {});
 
-      // Send actual email to salon owner
+      // Send actual email to cafe owner
       if (forceOwnerEmail && emailEnabled) {
-        const salonOwner = await prisma.userSalon.findFirst({
-          where: { salonId, role: "SALON_OWNER" },
+        const salonOwner = await prisma.userCafe.findFirst({
+          where: { cafeId, role: "CAFE_OWNER" },
           include: { user: true }
         });
         const ownerEmail = salonOwner?.user?.email;
         if (ownerEmail) {
           await attemptCustomerTemplateEmail({
-            salonId,
+            cafeId,
             toEmail: ownerEmail,
             templateType: "appointment_confirmation",
             context: { appointmentId, customerId: appointment.customerId }
@@ -121,13 +121,13 @@ const dispatchAppointmentEvent = async (salonId, appointmentId, {
     if (staffToggleKey && isOn(staffToggleKey) && staffTitle) {
       // Notify all assigned staff members
       const staffIds = (appointment.items || [])
-        .flatMap((item) => (item.assignedStaff || []).map((s) => s.userSalonId));
+        .flatMap((item) => (item.assignedStaff || []).map((s) => s.userCafeId));
       const uniqueStaffIds = [...new Set(staffIds)];
       await Promise.allSettled(
-        uniqueStaffIds.map((userSalonId) =>
+        uniqueStaffIds.map((userCafeId) =>
           createStaffNotification({
-            salonId,
-            userSalonId,
+            cafeId,
+            userCafeId,
             title: staffTitle,
             message: staffMessage || staffTitle,
             type: "APPOINTMENT",
@@ -142,7 +142,7 @@ const dispatchAppointmentEvent = async (salonId, appointmentId, {
 };
 
 export const registerAppointmentRoutes = (ownerRouter) => {
-  ownerRouter.get("/appointments", requireFeatureEnabled("appointments"), requireSalonPermission("appointments", "view"), async (req, res) => {
+  ownerRouter.get("/appointments", requireFeatureEnabled("appointments"), requireCafePermission("appointments", "view"), async (req, res) => {
     const branchId = normalizeBranchId(req.query.branchId);
     const status = req.query.status ? String(req.query.status) : null;
     const bookingChannel = req.query.bookingChannel ? String(req.query.bookingChannel) : null;
@@ -170,7 +170,7 @@ export const registerAppointmentRoutes = (ownerRouter) => {
           customer: true,
           branch: true,
           primaryStaff: { include: { user: true } },
-          items: { include: { service: true, assignedStaff: { include: { userSalon: { include: { user: true } } } } } }
+          items: { include: { service: true, assignedStaff: { include: { userCafe: { include: { user: true } } } } } }
         },
         orderBy: { startAt: "asc" },
         take,
@@ -181,7 +181,7 @@ export const registerAppointmentRoutes = (ownerRouter) => {
     res.json({ data: result, total });
   });
 
-  ownerRouter.get("/appointments/calendar", requireFeatureEnabled("appointments"), requireSalonPermission("appointments", "view"), async (req, res) => {
+  ownerRouter.get("/appointments/calendar", requireFeatureEnabled("appointments"), requireCafePermission("appointments", "view"), async (req, res) => {
     const branchId = normalizeBranchId(req.query.branchId);
     const from = req.query.from ? new Date(String(req.query.from)) : new Date();
     const to = req.query.to ? new Date(String(req.query.to)) : new Date(from.getTime() + 7 * 24 * 60 * 60 * 1000);
@@ -190,45 +190,45 @@ export const registerAppointmentRoutes = (ownerRouter) => {
       include: {
         customer: true,
         primaryStaff: { include: { user: true } },
-        items: { include: { service: true, assignedStaff: { include: { userSalon: { include: { user: true } } } } } }
+        items: { include: { service: true, assignedStaff: { include: { userCafe: { include: { user: true } } } } } }
       },
       orderBy: { startAt: "asc" }
     }));
   });
 
-  ownerRouter.get("/appointments/:id", requireFeatureEnabled("appointments"), requireSalonPermission("appointments", "view"), async (req, res) => {
-    const appointment = await fetchAppointment(req.salonId, req.params.id);
+  ownerRouter.get("/appointments/:id", requireFeatureEnabled("appointments"), requireCafePermission("appointments", "view"), async (req, res) => {
+    const appointment = await fetchAppointment(req.cafeId, req.params.id);
     if (!appointment) return res.status(404).json({ message: "Appointment not found" });
     if (!canAccessAppointment(req, appointment)) return res.status(403).json({ message: "You can only view your assigned appointments" });
     res.json(appointment);
   });
 
-  ownerRouter.post("/appointments", requireFeatureEnabled("appointments"), requireSalonPermission("appointments", "create"), validate(schemas.appointment), async (req, res) => {
+  ownerRouter.post("/appointments", requireFeatureEnabled("appointments"), requireCafePermission("appointments", "create"), validate(schemas.appointment), async (req, res) => {
     try {
       const body = req.body;
-      await ensureScopedCustomer(req.salonId, body.customerId);
-      await ensureScopedBranch(req.salonId, body.branchId);
+      await ensureScopedCustomer(req.cafeId, body.customerId);
+      await ensureScopedBranch(req.cafeId, body.branchId);
 
-      const salonSetting = await prisma.salonSetting.findFirst({ where: { salonId: req.salonId, branchId: null } });
-      const advancedSettings = salonSetting?.advancedSettings || {};
+      const cafeSetting = await prisma.cafeSetting.findFirst({ where: { cafeId: req.cafeId, branchId: null } });
+      const advancedSettings = cafeSetting?.advancedSettings || {};
       if (advancedSettings.allowBackdatedAppointments !== true && body.startAt && new Date(body.startAt) < new Date(new Date().toDateString())) {
-        return res.status(400).json({ message: "Backdated appointments are restricted by salon settings" });
+        return res.status(400).json({ message: "Backdated appointments are restricted by cafe settings" });
       }
 
       for (const item of body.items) {
-        const service = await ensureScopedService(req.salonId, item.serviceId);
+        const service = await ensureScopedService(req.cafeId, item.serviceId);
         if (service.branchId && service.branchId !== body.branchId) {
           return res.status(400).json({ message: `${service.name} does not belong to the selected branch` });
         }
         for (const staffUserId of item.staffUserIds) {
-          const membership = await ensureScopedStaffMembership(req.salonId, staffUserId);
+          const membership = await ensureScopedStaffMembership(req.cafeId, staffUserId);
           const assignedServiceIds = membership.serviceAssignments.map((assignment) => assignment.serviceId);
           if (assignedServiceIds.length && !assignedServiceIds.includes(item.serviceId)) {
             return res.status(400).json({ message: `${membership.user.name} is not assigned to ${service.name}` });
           }
         }
         await checkStaffAvailability({
-          salonId: req.salonId,
+          cafeId: req.cafeId,
           branchId: body.branchId,
           staffMembershipIds: item.staffUserIds,
           startAt: item.startAt,
@@ -236,13 +236,13 @@ export const registerAppointmentRoutes = (ownerRouter) => {
         });
       }
 
-      const settings = await prisma.appointmentSetting.findFirst({ where: { salonId: req.salonId, branchId: body.branchId } })
-        || await prisma.appointmentSetting.findFirst({ where: { salonId: req.salonId, branchId: null } });
+      const settings = await prisma.appointmentSetting.findFirst({ where: { cafeId: req.cafeId, branchId: body.branchId } })
+        || await prisma.appointmentSetting.findFirst({ where: { cafeId: req.cafeId, branchId: null } });
 
       const createdId = await prisma.$transaction(async (tx) => {
         const appointment = await tx.appointment.create({
           data: {
-            salonId: req.salonId,
+            cafeId: req.cafeId,
             branchId: body.branchId,
             customerId: body.customerId,
             primaryStaffUserId: body.primaryStaffUserId || body.items[0]?.staffUserIds?.[0] || null,
@@ -269,13 +269,13 @@ export const registerAppointmentRoutes = (ownerRouter) => {
         return appointment.id;
       });
 
-      const created = await fetchAppointment(req.salonId, createdId);
+      const created = await fetchAppointment(req.cafeId, createdId);
       // Dispatch: confirm email to customer + notify owner + notify assigned staff
-      const staffIdsToNotify = [...new Set((created.items || []).flatMap(i => (i.assignedStaff || []).map(s => s.userSalonId)))];
+      const staffIdsToNotify = [...new Set((created.items || []).flatMap(i => (i.assignedStaff || []).map(s => s.userCafeId)))];
       for (const staffId of staffIdsToNotify) {
         createStaffNotification({
-          salonId: req.salonId,
-          userSalonId: staffId,
+          cafeId: req.cafeId,
+          userCafeId: staffId,
           title: "New Appointment Assigned",
           message: `You have a new appointment on ${new Date(body.startAt).toLocaleString()}.`,
           type: "APPOINTMENT",
@@ -283,7 +283,7 @@ export const registerAppointmentRoutes = (ownerRouter) => {
         }).catch(err => console.error("Failed to notify staff:", err));
       }
 
-      void dispatchAppointmentEvent(req.salonId, createdId, {
+      void dispatchAppointmentEvent(req.cafeId, createdId, {
         toggleKey: "appointmentConfirmedToCustomer",
         templateType: "appointment_confirmation",
         ownerToggleKey: body.bookingChannel === "ONLINE" ? "onlineAppointmentBookedToOwner" : "appointmentCreatedToOwner",
@@ -303,29 +303,29 @@ export const registerAppointmentRoutes = (ownerRouter) => {
     }
   });
 
-  ownerRouter.patch("/appointments/:id", requireFeatureEnabled("appointments"), requireSalonPermission("appointments", "edit"), validate(schemas.appointment), async (req, res) => {
+  ownerRouter.patch("/appointments/:id", requireFeatureEnabled("appointments"), requireCafePermission("appointments", "edit"), validate(schemas.appointment), async (req, res) => {
     try {
-      const existing = await fetchAppointment(req.salonId, req.params.id);
+      const existing = await fetchAppointment(req.cafeId, req.params.id);
       if (!existing) return res.status(404).json({ message: "Appointment not found" });
       if (!canAccessAppointment(req, existing)) return res.status(403).json({ message: "You can only edit your assigned appointments" });
 
-      await ensureScopedCustomer(req.salonId, req.body.customerId);
-      await ensureScopedBranch(req.salonId, req.body.branchId);
+      await ensureScopedCustomer(req.cafeId, req.body.customerId);
+      await ensureScopedBranch(req.cafeId, req.body.branchId);
 
       for (const item of req.body.items) {
-        const service = await ensureScopedService(req.salonId, item.serviceId);
+        const service = await ensureScopedService(req.cafeId, item.serviceId);
         if (service.branchId && service.branchId !== req.body.branchId) {
           return res.status(400).json({ message: `${service.name} does not belong to the selected branch` });
         }
         for (const staffUserId of item.staffUserIds) {
-          const membership = await ensureScopedStaffMembership(req.salonId, staffUserId);
+          const membership = await ensureScopedStaffMembership(req.cafeId, staffUserId);
           const assignedServiceIds = membership.serviceAssignments.map((assignment) => assignment.serviceId);
           if (assignedServiceIds.length && !assignedServiceIds.includes(item.serviceId)) {
             return res.status(400).json({ message: `${membership.user.name} is not assigned to ${service.name}` });
           }
         }
         await checkStaffAvailability({
-          salonId: req.salonId,
+          cafeId: req.cafeId,
           branchId: req.body.branchId,
           staffMembershipIds: item.staffUserIds,
           startAt: item.startAt,
@@ -358,8 +358,8 @@ export const registerAppointmentRoutes = (ownerRouter) => {
         await logAppointmentChange(tx, existing.id, req.user.id, "UPDATED", existing.status, req.body.status || existing.status, "Appointment updated");
       });
 
-      const updated = await fetchAppointment(req.salonId, existing.id);
-      void dispatchAppointmentEvent(req.salonId, existing.id, {
+      const updated = await fetchAppointment(req.cafeId, existing.id);
+      void dispatchAppointmentEvent(req.cafeId, existing.id, {
         toggleKey: "appointmentRescheduledToCustomer",
         templateType: "appointment_confirmation",
         staffToggleKey: "appointmentMsgToStaff",
@@ -372,11 +372,11 @@ export const registerAppointmentRoutes = (ownerRouter) => {
     }
   });
 
-  ownerRouter.delete("/appointments/:id", requireFeatureEnabled("appointments"), requireSalonPermission("appointments", "edit"), async (req, res) => {
+  ownerRouter.delete("/appointments/:id", requireFeatureEnabled("appointments"), requireCafePermission("appointments", "edit"), async (req, res) => {
     try {
-      const appointment = await prisma.appointment.findFirst({ where: { id: req.params.id, salonId: req.salonId } });
+      const appointment = await prisma.appointment.findFirst({ where: { id: req.params.id, cafeId: req.cafeId } });
       if (!appointment) return res.status(404).json({ message: "Appointment not found" });
-      const fullAppointment = await fetchAppointment(req.salonId, appointment.id);
+      const fullAppointment = await fetchAppointment(req.cafeId, appointment.id);
       if (!canAccessAppointment(req, fullAppointment)) return res.status(403).json({ message: "You can only delete your assigned appointments" });
 
       await prisma.$transaction(async (tx) => {
@@ -396,10 +396,10 @@ export const registerAppointmentRoutes = (ownerRouter) => {
     }
   });
 
-  ownerRouter.patch("/appointments/:id/status", requireFeatureEnabled("appointments"), requireSalonPermission("appointments", "edit"), validate(schemas.appointmentStatus), async (req, res) => {
-    const appointment = await prisma.appointment.findFirst({ where: { id: req.params.id, salonId: req.salonId } });
+  ownerRouter.patch("/appointments/:id/status", requireFeatureEnabled("appointments"), requireCafePermission("appointments", "edit"), validate(schemas.appointmentStatus), async (req, res) => {
+    const appointment = await prisma.appointment.findFirst({ where: { id: req.params.id, cafeId: req.cafeId } });
     if (!appointment) return res.status(404).json({ message: "Appointment not found" });
-    const fullAppointment = await fetchAppointment(req.salonId, appointment.id);
+    const fullAppointment = await fetchAppointment(req.cafeId, appointment.id);
     if (!canAccessAppointment(req, fullAppointment)) return res.status(403).json({ message: "You can only update your assigned appointments" });
     await prisma.$transaction(async (tx) => {
       const updateData = { status: req.body.status };
@@ -411,12 +411,12 @@ export const registerAppointmentRoutes = (ownerRouter) => {
     });
     if (req.body.status === "IN_PROGRESS") {
       try {
-        const fullAppt = await fetchAppointment(req.salonId, appointment.id);
+        const fullAppt = await fetchAppointment(req.cafeId, appointment.id);
         if (fullAppt && !fullAppt.convertedInvoiceId) {
-          const existingInvoice = await prisma.invoice.findFirst({ where: { appointmentId: appointment.id, salonId: req.salonId, status: "STARTED" } });
+          const existingInvoice = await prisma.invoice.findFirst({ where: { appointmentId: appointment.id, cafeId: req.cafeId, status: "STARTED" } });
           if (!existingInvoice) {
             const { createInvoiceNumber } = await import("./shared.js");
-            const invoiceNumber = await createInvoiceNumber(prisma, req.salonId, appointment.branchId);
+            const invoiceNumber = await createInvoiceNumber(prisma, req.cafeId, appointment.branchId);
             let subtotal = 0;
             let totalTax = 0;
             const invoiceItems = (fullAppt.items || []).map(item => {
@@ -427,8 +427,8 @@ export const registerAppointmentRoutes = (ownerRouter) => {
               totalTax += lineTax;
               return {
                 serviceName: item.service?.name || "Service",
-                staffName: item.assignedStaff?.[0]?.userSalon?.user?.name || null,
-                staffUserSalonId: item.assignedStaff?.[0]?.userSalonId || null,
+                staffName: item.assignedStaff?.[0]?.userCafe?.user?.name || null,
+                staffUserCafeId: item.assignedStaff?.[0]?.userCafeId || null,
                 serviceId: item.serviceId,
                 qty: 1,
                 unitPrice: svcPrice,
@@ -440,7 +440,7 @@ export const registerAppointmentRoutes = (ownerRouter) => {
             const total = subtotal + totalTax;
             const newInvoice = await prisma.invoice.create({
               data: {
-                salonId: req.salonId,
+                cafeId: req.cafeId,
                 branchId: appointment.branchId,
                 customerId: appointment.customerId,
                 appointmentId: appointment.id,
@@ -463,7 +463,7 @@ export const registerAppointmentRoutes = (ownerRouter) => {
         console.error("Failed to create STARTED invoice for appointment:", invoiceErr);
       }
     } else if (req.body.status === "CONFIRMED") {
-      void dispatchAppointmentEvent(req.salonId, appointment.id, {
+      void dispatchAppointmentEvent(req.cafeId, appointment.id, {
         toggleKey: "appointmentConfirmedToCustomer",
         templateType: "appointment_confirmation",
         staffToggleKey: "appointmentMsgToStaff",
@@ -471,7 +471,7 @@ export const registerAppointmentRoutes = (ownerRouter) => {
         staffMessage: `An appointment has been confirmed.`
       });
     } else if (req.body.status === "CANCELLED") {
-      void dispatchAppointmentEvent(req.salonId, appointment.id, {
+      void dispatchAppointmentEvent(req.cafeId, appointment.id, {
         toggleKey: "appointmentCancelledToCustomer",
         templateType: "appointment_cancelled",
         ownerToggleKey: "appointmentCancelledToOwner",
@@ -480,21 +480,21 @@ export const registerAppointmentRoutes = (ownerRouter) => {
       });
     } else if (req.body.status === "COMPLETED") {
       // Check appointmentFeedbackLink toggle before sending feedback email
-      const { isOn } = await getNotificationToggles(req.salonId, appointment.branchId);
+      const { isOn } = await getNotificationToggles(req.cafeId, appointment.branchId);
       if (isOn("appointmentFeedbackLink")) {
         await maybeSendFeedbackRequestForAppointment({
-          salonId: req.salonId,
+          cafeId: req.cafeId,
           appointmentId: appointment.id,
           actorUserId: req.user.id,
           actorMembershipId: req.user.membershipId
         });
       }
     }
-    res.json(await fetchAppointment(req.salonId, appointment.id));
+    res.json(await fetchAppointment(req.cafeId, appointment.id));
   });
 
-  ownerRouter.post("/appointments/:id/cancel", requireFeatureEnabled("appointments"), requireSalonPermission("appointments", "edit"), validate(schemas.appointmentNote), async (req, res) => {
-    const appointment = await fetchAppointment(req.salonId, req.params.id);
+  ownerRouter.post("/appointments/:id/cancel", requireFeatureEnabled("appointments"), requireCafePermission("appointments", "edit"), validate(schemas.appointmentNote), async (req, res) => {
+    const appointment = await fetchAppointment(req.cafeId, req.params.id);
     if (!appointment) return res.status(404).json({ message: "Appointment not found" });
     if (!canAccessAppointment(req, appointment)) return res.status(403).json({ message: "You can only cancel your assigned appointments" });
     if (appointment.status === "CANCELLED") return res.status(400).json({ message: "Appointment already cancelled" });
@@ -504,41 +504,41 @@ export const registerAppointmentRoutes = (ownerRouter) => {
       await logAppointmentChange(tx, appointment.id, req.user.id, "CANCELLED", appointment.status, "CANCELLED", req.body.note || "Appointment cancelled");
     });
 
-    void dispatchAppointmentEvent(req.salonId, appointment.id, {
+    void dispatchAppointmentEvent(req.cafeId, appointment.id, {
       toggleKey: "appointmentCancelledToCustomer",
       templateType: "appointment_cancelled",
       ownerToggleKey: "appointmentCancelledToOwner",
       ownerTitle: "Appointment Cancelled",
       ownerMessage: `An appointment has been cancelled.`
     });
-    res.json(await fetchAppointment(req.salonId, appointment.id));
+    res.json(await fetchAppointment(req.cafeId, appointment.id));
   });
 
-  ownerRouter.post("/appointments/:id/reschedule", requireFeatureEnabled("appointments"), requireSalonPermission("appointments", "edit"), validate(schemas.appointmentReschedule), async (req, res) => {
+  ownerRouter.post("/appointments/:id/reschedule", requireFeatureEnabled("appointments"), requireCafePermission("appointments", "edit"), validate(schemas.appointmentReschedule), async (req, res) => {
     try {
-      const appointment = await fetchAppointment(req.salonId, req.params.id);
+      const appointment = await fetchAppointment(req.cafeId, req.params.id);
       if (!appointment) return res.status(404).json({ message: "Appointment not found" });
       if (!canAccessAppointment(req, appointment)) return res.status(403).json({ message: "You can only reschedule your assigned appointments" });
 
       const items = appointment.items.map((item) => ({
         serviceId: item.serviceId,
-        staffUserIds: item.assignedStaff.map((assignment) => assignment.userSalonId),
+        staffUserIds: item.assignedStaff.map((assignment) => assignment.userCafeId),
         startAt: req.body.startAt,
         endAt: req.body.endAt,
         notes: item.notes || ""
       }));
 
       for (const item of items) {
-        const service = await ensureScopedService(req.salonId, item.serviceId);
+        const service = await ensureScopedService(req.cafeId, item.serviceId);
         for (const staffUserId of item.staffUserIds) {
-          const membership = await ensureScopedStaffMembership(req.salonId, staffUserId);
+          const membership = await ensureScopedStaffMembership(req.cafeId, staffUserId);
           const assignedServiceIds = membership.serviceAssignments.map((assignment) => assignment.serviceId);
           if (assignedServiceIds.length && !assignedServiceIds.includes(item.serviceId)) {
             return res.status(400).json({ message: `${membership.user.name} is not assigned to ${service.name}` });
           }
         }
         await checkStaffAvailability({
-          salonId: req.salonId,
+          cafeId: req.cafeId,
           branchId: req.body.branchId || appointment.branchId,
           staffMembershipIds: item.staffUserIds,
           startAt: item.startAt,
@@ -567,8 +567,8 @@ export const registerAppointmentRoutes = (ownerRouter) => {
         await logAppointmentChange(tx, appointment.id, req.user.id, "RESCHEDULED", appointment.status, appointment.status, req.body.note || "Appointment rescheduled");
       });
 
-      const updated = await fetchAppointment(req.salonId, appointment.id);
-      void dispatchAppointmentEvent(req.salonId, appointment.id, {
+      const updated = await fetchAppointment(req.cafeId, appointment.id);
+      void dispatchAppointmentEvent(req.cafeId, appointment.id, {
         toggleKey: "appointmentRescheduledToCustomer",
         templateType: "appointment_confirmation",
         staffToggleKey: "appointmentMsgToStaff",
@@ -581,8 +581,8 @@ export const registerAppointmentRoutes = (ownerRouter) => {
     }
   });
 
-  ownerRouter.get("/appointments/:id/self-links", requireFeatureEnabled("appointments"), requireSalonPermission("appointments", "view"), async (req, res) => {
-    const appointment = await prisma.appointment.findFirst({ where: { id: req.params.id, salonId: req.salonId } });
+  ownerRouter.get("/appointments/:id/self-links", requireFeatureEnabled("appointments"), requireCafePermission("appointments", "view"), async (req, res) => {
+    const appointment = await prisma.appointment.findFirst({ where: { id: req.params.id, cafeId: req.cafeId } });
     if (!appointment) return res.status(404).json({ message: "Appointment not found" });
     const frontendBase = process.env.FRONTEND_APP_URL || "http://127.0.0.1:5173";
     res.json({
@@ -592,10 +592,10 @@ export const registerAppointmentRoutes = (ownerRouter) => {
     });
   });
 
-  ownerRouter.post("/appointments/:id/convert-to-invoice", requireFeatureEnabled("appointments"), requireSalonPermission("pos", "create"), async (req, res) => {
+  ownerRouter.post("/appointments/:id/convert-to-invoice", requireFeatureEnabled("appointments"), requireCafePermission("pos", "create"), async (req, res) => {
     const appointment = await prisma.appointment.findFirst({
-      where: { id: req.params.id, salonId: req.salonId },
-      include: { items: { include: { service: { include: { consumables: { include: { product: true } } } }, assignedStaff: { include: { userSalon: { include: { user: true } } } } } } }
+      where: { id: req.params.id, cafeId: req.cafeId },
+      include: { items: { include: { service: { include: { consumables: { include: { product: true } } } }, assignedStaff: { include: { userCafe: { include: { user: true } } } } } } }
     });
     if (!appointment) return res.status(404).json({ message: "Appointment not found" });
     if (appointment.status !== "COMPLETED") return res.status(400).json({ message: "Only completed appointments can convert to invoice" });
@@ -603,22 +603,22 @@ export const registerAppointmentRoutes = (ownerRouter) => {
     const consumableOverrides = req.body.consumableOverrides || null;
 
     const invoice = await prisma.$transaction(async (tx) => {
-      const settings = await getSalonSetting(tx, req.salonId, appointment.branchId);
-      const invoiceNumber = await nextNumber(tx, "invoice", req.salonId, settings?.invoicePrefix || "INV");
+      const settings = await getSalonSetting(tx, req.cafeId, appointment.branchId);
+      const invoiceNumber = await nextNumber(tx, "invoice", req.cafeId, settings?.invoicePrefix || "INV");
       const items = appointment.items.map((item) => {
         const unitPrice = toAmount(item.service.price);
         const taxPct = toAmount(item.service.taxRate || 0);
         const lineTotal = unitPrice + (unitPrice * taxPct) / 100;
-        const firstStaff = item.assignedStaff[0]?.userSalonId || null;
+        const firstStaff = item.assignedStaff[0]?.userCafeId || null;
         return {
           serviceName: item.service.name,
-          staffName: item.assignedStaff.map((assignment) => assignment.userSalon.user.name).join(", "),
+          staffName: item.assignedStaff.map((assignment) => assignment.userCafe.user.name).join(", "),
           qty: 1,
           unitPrice,
           taxPct,
           lineTotal,
           ...(item.serviceId ? { serviceId: item.serviceId } : {}),
-          ...(firstStaff ? { staffUserSalon: { connect: { id: firstStaff } } } : {})
+          ...(firstStaff ? { staffUserCafe: { connect: { id: firstStaff } } } : {})
         };
       });
       const subtotal = items.reduce((sum, item) => sum + toAmount(item.unitPrice) * item.qty, 0);
@@ -627,7 +627,7 @@ export const registerAppointmentRoutes = (ownerRouter) => {
 
       const created = await tx.invoice.create({
         data: {
-          salonId: req.salonId,
+          cafeId: req.cafeId,
           branchId: appointment.branchId,
           customerId: appointment.customerId,
           appointmentId: appointment.id,
@@ -661,7 +661,7 @@ export const registerAppointmentRoutes = (ownerRouter) => {
               const qtyToDeduct = convertConsumableQty(rawQty, cons.product);
               if (qtyToDeduct > 0) {
                 await createStockMovement(tx, {
-                  salonId: req.salonId,
+                  cafeId: req.cafeId,
                   branchId: appointment.branchId,
                   productId: cons.productId,
                   quantity: -qtyToDeduct * Number(item.qty || 1),
@@ -682,10 +682,10 @@ export const registerAppointmentRoutes = (ownerRouter) => {
     });
 
     if (invoice?.customer?.email) {
-      const { isOn, emailEnabled } = await getNotificationToggles(req.salonId, invoice.branchId).catch(() => ({ isOn: () => true, emailEnabled: true }));
+      const { isOn, emailEnabled } = await getNotificationToggles(req.cafeId, invoice.branchId).catch(() => ({ isOn: () => true, emailEnabled: true }));
       if (isOn("advanceReceivedInvoice") && emailEnabled) {
         void attemptCustomerTemplateEmail({
-          salonId: req.salonId,
+          cafeId: req.cafeId,
           toEmail: invoice.customer.email,
           templateType: "invoice_template",
           context: { invoiceId: invoice.id, customerId: invoice.customerId }
@@ -696,16 +696,16 @@ export const registerAppointmentRoutes = (ownerRouter) => {
     res.status(201).json(invoice);
   });
 
-  ownerRouter.get("/appointment-settings", requireFeatureEnabled("appointments"), requireSalonPermission("appointments", "view"), async (req, res) => {
+  ownerRouter.get("/appointment-settings", requireFeatureEnabled("appointments"), requireCafePermission("appointments", "view"), async (req, res) => {
     const branchId = normalizeBranchId(req.query.branchId);
-    res.json(await getSalonSetting(prisma, req.salonId, branchId));
+    res.json(await getSalonSetting(prisma, req.cafeId, branchId));
   });
 
-  ownerRouter.post("/appointment-settings", requireFeatureEnabled("appointments"), requireSalonPermission("appointments", "edit"), validate(schemas.appointmentSettings), async (req, res) => {
+  ownerRouter.post("/appointment-settings", requireFeatureEnabled("appointments"), requireCafePermission("appointments", "edit"), validate(schemas.appointmentSettings), async (req, res) => {
     const branchId = req.body.branchId || null;
-    const existing = await prisma.appointmentSetting.findFirst({ where: { salonId: req.salonId, branchId } });
+    const existing = await prisma.appointmentSetting.findFirst({ where: { cafeId: req.cafeId, branchId } });
     const payload = {
-      salonId: req.salonId,
+      cafeId: req.cafeId,
       branchId,
       autoConfirm: req.body.autoConfirm ?? true,
       advancePaymentRequired: req.body.advancePaymentRequired ?? false,
@@ -716,29 +716,29 @@ export const registerAppointmentRoutes = (ownerRouter) => {
       : await prisma.appointmentSetting.create({ data: payload }));
   });
 
-  ownerRouter.get("/staff-schedule", requireSalonPermission("staffSchedule", "view"), async (req, res) => {
+  ownerRouter.get("/staff-schedule", requireCafePermission("staffSchedule", "view"), async (req, res) => {
     const branchId = normalizeBranchId(req.query.branchId);
     res.json(await prisma.staffSchedule.findMany({
-      where: { userSalon: { salonId: req.salonId, ...(branchId ? { OR: [{ branchId }, { branchId: null }] } : {}) } },
-      include: { userSalon: { include: { user: true, branch: true } } },
-      orderBy: [{ userSalonId: "asc" }, { weekday: "asc" }]
+      where: { userCafe: { cafeId: req.cafeId, ...(branchId ? { OR: [{ branchId }, { branchId: null }] } : {}) } },
+      include: { userCafe: { include: { user: true, branch: true } } },
+      orderBy: [{ userCafeId: "asc" }, { weekday: "asc" }]
     }));
   });
 
-  ownerRouter.post("/staff-schedule", requireSalonPermission("staffSchedule", "edit"), validate(schemas.staffSchedule), async (req, res) => {
-    const membership = await ensureScopedStaffMembership(req.salonId, req.body.userSalonId);
+  ownerRouter.post("/staff-schedule", requireCafePermission("staffSchedule", "edit"), validate(schemas.staffSchedule), async (req, res) => {
+    const membership = await ensureScopedStaffMembership(req.cafeId, req.body.userCafeId);
     res.status(201).json(await prisma.staffSchedule.upsert({
-      where: { userSalonId_weekday: { userSalonId: membership.id, weekday: req.body.weekday } },
+      where: { userCafeId_weekday: { userCafeId: membership.id, weekday: req.body.weekday } },
       update: { branchId: req.body.branchId || null, startTime: req.body.startTime, endTime: req.body.endTime, isOffDay: Boolean(req.body.isOffDay) },
-      create: { salonId: req.salonId, branchId: req.body.branchId || null, userSalonId: membership.id, weekday: req.body.weekday, startTime: req.body.startTime, endTime: req.body.endTime, isOffDay: Boolean(req.body.isOffDay) }
+      create: { cafeId: req.cafeId, branchId: req.body.branchId || null, userCafeId: membership.id, weekday: req.body.weekday, startTime: req.body.startTime, endTime: req.body.endTime, isOffDay: Boolean(req.body.isOffDay) }
     }));
   });
 
-  ownerRouter.post("/staff-breaks", requireSalonPermission("staffSchedule", "edit"), validate(schemas.staffBreak), async (req, res) => {
-    const membership = await ensureScopedStaffMembership(req.salonId, req.body.userSalonId);
+  ownerRouter.post("/staff-breaks", requireCafePermission("staffSchedule", "edit"), validate(schemas.staffBreak), async (req, res) => {
+    const membership = await ensureScopedStaffMembership(req.cafeId, req.body.userCafeId);
     res.status(201).json(await prisma.staffBreak.create({
       data: {
-        userSalonId: membership.id,
+        userCafeId: membership.id,
         weekday: req.body.weekday,
         startTime: req.body.startTime,
         endTime: req.body.endTime
@@ -746,14 +746,14 @@ export const registerAppointmentRoutes = (ownerRouter) => {
     }));
   });
 
-  ownerRouter.get("/staff-availability", requireSalonPermission("staffSchedule", "view"), async (req, res) => {
+  ownerRouter.get("/staff-availability", requireCafePermission("staffSchedule", "view"), async (req, res) => {
     const branchId = normalizeBranchId(req.query.branchId);
     const serviceId = req.query.serviceId ? String(req.query.serviceId) : null;
     const startAt = req.query.startAt ? new Date(String(req.query.startAt)) : null;
     const endAt = req.query.endAt ? new Date(String(req.query.endAt)) : null;
-    const memberships = await prisma.userSalon.findMany({
+    const memberships = await prisma.userCafe.findMany({
       where: {
-        salonId: req.salonId,
+        cafeId: req.cafeId,
         isArchived: false,
         ...(branchId ? { OR: [{ branchId }, { branchId: null }] } : {}),
         ...(serviceId ? { serviceAssignments: { some: { serviceId } } } : {})
@@ -768,7 +768,7 @@ export const registerAppointmentRoutes = (ownerRouter) => {
       if (startAt && endAt) {
         try {
           await checkStaffAvailability({
-            salonId: req.salonId,
+            cafeId: req.cafeId,
             branchId,
             staffMembershipIds: [membership.id],
             startAt,
@@ -779,7 +779,7 @@ export const registerAppointmentRoutes = (ownerRouter) => {
           reason = error.message;
         }
       }
-      results.push({ id: membership.id, name: membership.user.name, salonRole: membership.salonRole, available, reason });
+      results.push({ id: membership.id, name: membership.user.name, cafeRole: membership.cafeRole, available, reason });
     }
     res.json(results);
   });

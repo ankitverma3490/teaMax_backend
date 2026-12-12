@@ -1,5 +1,5 @@
 import { prisma } from "../../../lib/prisma.js";
-import { requireFeatureEnabled, requireSalonPermission } from "../../../middlewares/rbac.js";
+import { requireFeatureEnabled, requireCafePermission } from "../../../middlewares/rbac.js";
 
 const toNumber = (value) => Number(value || 0);
 const normalizeBranchId = (value) => (value ? String(value) : null);
@@ -18,14 +18,14 @@ const branchScope = (req) => {
 };
 
 export const registerAdvancedReportRoutes = (ownerRouter) => {
-  ownerRouter.get("/reports/advanced", requireFeatureEnabled("advancedReports"), requireSalonPermission("advancedReports", "view"), async (req, res) => {
+  ownerRouter.get("/reports/advanced", requireFeatureEnabled("advancedReports"), requireCafePermission("advancedReports", "view"), async (req, res) => {
     const bs = branchScope(req);
     const [expenses, feedback, enquiries, couponRedemptions, giftCardRedemptions] = await Promise.all([
-      prisma.expense.findMany({ where: { salonId: req.salonId, ...bs, ...parseDateWhere(req.query, "expenseDate") } }),
-      prisma.customerFeedback.findMany({ where: { salonId: req.salonId, ...bs, ...parseDateWhere(req.query) } }),
-      prisma.enquiry.findMany({ where: { salonId: req.salonId, ...bs, ...parseDateWhere(req.query) } }),
-      prisma.couponRedemption.findMany({ where: { salonId: req.salonId, ...bs, ...parseDateWhere(req.query) } }),
-      prisma.giftCardRedemption.findMany({ where: { salonId: req.salonId, ...bs, ...parseDateWhere(req.query) } })
+      prisma.expense.findMany({ where: { cafeId: req.cafeId, ...bs, ...parseDateWhere(req.query, "expenseDate") } }),
+      prisma.customerFeedback.findMany({ where: { cafeId: req.cafeId, ...bs, ...parseDateWhere(req.query) } }),
+      prisma.enquiry.findMany({ where: { cafeId: req.cafeId, ...bs, ...parseDateWhere(req.query) } }),
+      prisma.couponRedemption.findMany({ where: { cafeId: req.cafeId, ...bs, ...parseDateWhere(req.query) } }),
+      prisma.giftCardRedemption.findMany({ where: { cafeId: req.cafeId, ...bs, ...parseDateWhere(req.query) } })
     ]);
     res.json({
       summaryCards: {
@@ -39,21 +39,21 @@ export const registerAdvancedReportRoutes = (ownerRouter) => {
     });
   });
 
-  ownerRouter.get("/reports/profit-loss", requireFeatureEnabled("advancedReports"), requireSalonPermission("advancedReports", "view"), async (req, res) => {
+  ownerRouter.get("/reports/profit-loss", requireFeatureEnabled("advancedReports"), requireCafePermission("advancedReports", "view"), async (req, res) => {
     const bs = branchScope(req);
     const [invoices, expenses] = await Promise.all([
-      prisma.invoice.findMany({ where: { salonId: req.salonId, ...bs, status: { not: "CANCELLED" }, ...parseDateWhere(req.query) } }),
-      prisma.expense.findMany({ where: { salonId: req.salonId, ...bs, status: { in: ["APPROVED", "PAID"] }, ...parseDateWhere(req.query, "expenseDate") } })
+      prisma.invoice.findMany({ where: { cafeId: req.cafeId, ...bs, status: { not: "CANCELLED" }, ...parseDateWhere(req.query) } }),
+      prisma.expense.findMany({ where: { cafeId: req.cafeId, ...bs, status: { in: ["APPROVED", "PAID"] }, ...parseDateWhere(req.query, "expenseDate") } })
     ]);
     const revenue = invoices.reduce((sum, row) => sum + toNumber(row.total), 0);
     const costs = expenses.reduce((sum, row) => sum + toNumber(row.amount), 0);
     res.json({ revenue, expenses: costs, profit: revenue - costs, invoices, expenseRows: expenses });
   });
 
-  ownerRouter.get("/reports/campaign-roi", requireFeatureEnabled("campaigns"), requireSalonPermission("campaignAnalytics", "view"), async (req, res) => {
+  ownerRouter.get("/reports/campaign-roi", requireFeatureEnabled("campaigns"), requireCafePermission("campaignAnalytics", "view"), async (req, res) => {
     const bs = branchScope(req);
     const campaigns = await prisma.campaign.findMany({
-      where: { salonId: req.salonId, ...bs },
+      where: { cafeId: req.cafeId, ...bs },
       include: { conversions: true, logs: true },
       orderBy: { createdAt: "desc" }
     });
@@ -66,28 +66,28 @@ export const registerAdvancedReportRoutes = (ownerRouter) => {
     })));
   });
 
-  ownerRouter.get("/reports/payroll", requireFeatureEnabled("payroll"), requireSalonPermission("payroll", "view"), async (req, res) => {
+  ownerRouter.get("/reports/payroll", requireFeatureEnabled("payroll"), requireCafePermission("payroll", "view"), async (req, res) => {
     res.json([]);
   });
 
-  ownerRouter.get("/reports/tax", requireFeatureEnabled("advancedReports"), requireSalonPermission("advancedReports", "view"), async (req, res) => {
+  ownerRouter.get("/reports/tax", requireFeatureEnabled("advancedReports"), requireCafePermission("advancedReports", "view"), async (req, res) => {
     const bs = branchScope(req);
-    const invoices = await prisma.invoice.findMany({ where: { salonId: req.salonId, ...bs, status: { not: "CANCELLED" }, ...parseDateWhere(req.query) }, orderBy: { createdAt: "desc" } });
+    const invoices = await prisma.invoice.findMany({ where: { cafeId: req.cafeId, ...bs, status: { not: "CANCELLED" }, ...parseDateWhere(req.query) }, orderBy: { createdAt: "desc" } });
     res.json({
       taxCollected: invoices.reduce((sum, row) => sum + toNumber(row.tax), 0),
       rows: invoices.map((row) => ({ invoiceNumber: row.invoiceNumber, total: row.total, tax: row.tax, createdAt: row.createdAt }))
     });
   });
 
-  ownerRouter.get("/reports/export", requireFeatureEnabled("advancedReports"), requireSalonPermission("advancedReports", "view"), async (req, res) => {
+  ownerRouter.get("/reports/export", requireFeatureEnabled("advancedReports"), requireCafePermission("advancedReports", "view"), async (req, res) => {
     const moduleKey = String(req.query.module || "profit-loss");
     const bs = branchScope(req);
     let rows = [];
     if (moduleKey === "expenses") {
-      rows = await prisma.expense.findMany({ where: { salonId: req.salonId, ...bs }, orderBy: { expenseDate: "desc" } });
+      rows = await prisma.expense.findMany({ where: { cafeId: req.cafeId, ...bs }, orderBy: { expenseDate: "desc" } });
     } else if (moduleKey === "campaigns") {
       rows = await prisma.campaign.findMany({
-        where: { salonId: req.salonId, ...bs },
+        where: { cafeId: req.cafeId, ...bs },
         include: { conversions: true, logs: true },
         orderBy: { createdAt: "desc" }
       });
@@ -104,7 +104,7 @@ export const registerAdvancedReportRoutes = (ownerRouter) => {
       }));
     } else if (moduleKey === "loyalty") {
       rows = await prisma.loyaltyTransaction.findMany({
-        where: { salonId: req.salonId, ...bs },
+        where: { cafeId: req.cafeId, ...bs },
         include: { customer: true, invoice: true },
         orderBy: { createdAt: "desc" }
       });
@@ -119,7 +119,7 @@ export const registerAdvancedReportRoutes = (ownerRouter) => {
       }));
     } else if (moduleKey === "coupons") {
       rows = await prisma.couponRedemption.findMany({
-        where: { salonId: req.salonId, ...bs },
+        where: { cafeId: req.cafeId, ...bs },
         include: { coupon: true, customer: true, invoice: true, order: true },
         orderBy: { createdAt: "desc" }
       });
@@ -134,7 +134,7 @@ export const registerAdvancedReportRoutes = (ownerRouter) => {
       }));
     } else if (moduleKey === "gift-cards") {
       rows = await prisma.giftCardRedemption.findMany({
-        where: { salonId: req.salonId, ...bs },
+        where: { cafeId: req.cafeId, ...bs },
         include: { giftCard: true, customer: true, invoice: true, order: true },
         orderBy: { createdAt: "desc" }
       });
@@ -149,7 +149,7 @@ export const registerAdvancedReportRoutes = (ownerRouter) => {
       }));
     } else if (moduleKey === "feedback") {
       rows = await prisma.customerFeedback.findMany({
-        where: { salonId: req.salonId, ...bs },
+        where: { cafeId: req.cafeId, ...bs },
         include: { customer: true, branch: true, service: true },
         orderBy: { createdAt: "desc" }
       });
@@ -165,7 +165,7 @@ export const registerAdvancedReportRoutes = (ownerRouter) => {
       }));
     } else if (moduleKey === "enquiries") {
       rows = await prisma.enquiry.findMany({
-        where: { salonId: req.salonId, ...bs },
+        where: { cafeId: req.cafeId, ...bs },
         include: { interestedBranch: true, assignedToMembership: { include: { user: true } }, interestedService: true },
         orderBy: { createdAt: "desc" }
       });
@@ -184,7 +184,7 @@ export const registerAdvancedReportRoutes = (ownerRouter) => {
       rows = [];
     } else if (moduleKey === "tax") {
       rows = await prisma.invoice.findMany({
-        where: { salonId: req.salonId, ...bs, status: { not: "CANCELLED" } },
+        where: { cafeId: req.cafeId, ...bs, status: { not: "CANCELLED" } },
         orderBy: { createdAt: "desc" }
       });
       rows = rows.map((row) => ({
@@ -194,7 +194,7 @@ export const registerAdvancedReportRoutes = (ownerRouter) => {
         createdAt: row.createdAt
       }));
     } else {
-      rows = await prisma.invoice.findMany({ where: { salonId: req.salonId, ...bs }, orderBy: { createdAt: "desc" } });
+      rows = await prisma.invoice.findMany({ where: { cafeId: req.cafeId, ...bs }, orderBy: { createdAt: "desc" } });
     }
 
     const csv = [

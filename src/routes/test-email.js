@@ -3,7 +3,7 @@
  * Send test emails via GET request
  * 
  * Usage:
- * GET /test-email/send?to=ahmedbilalkhangl09@gmail.com&salonId=xxx
+ * GET /test-email/send?to=ahmedbilalkhangl09@gmail.com&cafeId=xxx
  * GET /test-email/send (defaults to ahmedbilalkhangl09@gmail.com)
  */
 
@@ -15,23 +15,23 @@ import { renderTemplateText } from "../lib/phase3.js";
 
 export const testEmailRouter = Router();
 
-const getSalonName = async (salonId) => {
-  if (salonId) {
-    const salon = await prisma.salon.findUnique({ where: { id: salonId }, select: { name: true } });
-    if (salon?.name) return salon.name;
+const getSalonName = async (cafeId) => {
+  if (cafeId) {
+    const cafe = await prisma.cafe.findUnique({ where: { id: cafeId }, select: { name: true } });
+    if (cafe?.name) return cafe.name;
   }
-  const firstSalon = await prisma.salon.findFirst({ select: { name: true }, orderBy: { createdAt: "asc" } });
+  const firstSalon = await prisma.cafe.findFirst({ select: { name: true }, orderBy: { createdAt: "asc" } });
   return firstSalon?.name || "Skillify";
 };
 
 const CURRENCY_SYMBOLS = { INR: "₹", PKR: "{{currency_symbol}}", USD: "$", EUR: "€", GBP: "£", AED: "AED ", SAR: "SAR " };
-const getSalonCurrency = async (salonId) => {
+const getSalonCurrency = async (cafeId) => {
   let currency = "INR";
-  if (salonId) {
-    const salon = await prisma.salon.findUnique({ where: { id: salonId }, select: { currency: true } });
-    if (salon?.currency) currency = salon.currency;
+  if (cafeId) {
+    const cafe = await prisma.cafe.findUnique({ where: { id: cafeId }, select: { currency: true } });
+    if (cafe?.currency) currency = cafe.currency;
   } else {
-    const first = await prisma.salon.findFirst({ select: { currency: true }, orderBy: { createdAt: "asc" } });
+    const first = await prisma.cafe.findFirst({ select: { currency: true }, orderBy: { createdAt: "asc" } });
     if (first?.currency) currency = first.currency;
   }
   return CURRENCY_SYMBOLS[currency.toUpperCase()] || `${currency} `;
@@ -40,9 +40,9 @@ const getSalonCurrency = async (salonId) => {
 testEmailRouter.get("/send", async (req, res) => {
   try {
     const toEmail = req.query.to || "ahmedbilalkhangl09@gmail.com";
-    const salonName = await getSalonName(req.query.salonId);
+    const cafeName = await getSalonName(req.query.cafeId);
 
-    console.log(`[TEST EMAIL] Sending to: ${toEmail} | Salon: ${salonName}`);
+    console.log(`[TEST EMAIL] Sending to: ${toEmail} | Cafe: ${cafeName}`);
 
     const content = `<div style="text-align:center; margin-bottom:24px;">
   <div style="display:inline-block; background:linear-gradient(135deg,#22c55e,#16a34a); width:56px; height:56px; border-radius:50%; line-height:56px; font-size:24px;">&#9989;</div>
@@ -52,14 +52,14 @@ testEmailRouter.get("/send", async (req, res) => {
 <div style="background:#f0fdf4; border:1px solid #bbf7d0; border-radius:12px; padding:24px; margin-bottom:24px; text-align:center;">
   <p style="color:#15803d; font-size:16px; font-weight:600; margin:0;">All features are working correctly. You will receive styled notification emails automatically.</p>
 </div>`;
-    const variables = { salon_name: salonName, customer_name: "there" };
+    const variables = { salon_name: cafeName, customer_name: "there" };
     const renderedContent = renderTemplateText(content, variables);
 
     const mailOptions = {
       to: toEmail,
-      subject: `[${salonName}] Email System Test`,
+      subject: `[${cafeName}] Email System Test`,
       html: buildEmailHtml(renderedContent, variables),
-      text: `${salonName} Email System Test - Email delivery is working!`
+      text: `${cafeName} Email System Test - Email delivery is working!`
     };
 
     const result = await sendMail(mailOptions);
@@ -89,9 +89,9 @@ testEmailRouter.get("/send", async (req, res) => {
 testEmailRouter.get("/send-all", async (req, res) => {
   const TO = req.query.to || "ahmedbilalkhangl09@gmail.com";
 
-  const salonName = await getSalonName(req.query.salonId);
-  const salonCurrency = await getSalonCurrency(req.query.salonId);
-  const vars = { salon_name: salonName, customer_name: "there", currency_symbol: salonCurrency };
+  const cafeName = await getSalonName(req.query.cafeId);
+  const salonCurrency = await getSalonCurrency(req.query.cafeId);
+  const vars = { salon_name: cafeName, customer_name: "there", currency_symbol: salonCurrency };
 
   const allTemplates = [
     {
@@ -212,7 +212,7 @@ testEmailRouter.get("/send-all", async (req, res) => {
 <p style="color:#64748b; text-align:center; font-size:14px; margin:0 0 28px 0;">This is a friendly reminder about your upcoming appointment</p>
 <div style="background:#fffbeb; border:1px solid #fde68a; border-radius:12px; padding:24px; margin-bottom:24px;">
   <table width="100%" cellpadding="0" cellspacing="0" style="font-size:15px; color:#334155;">
-    <tr><td style="padding:8px 0; color:#64748b; font-weight:500;">Salon</td><td style="padding:8px 0; text-align:right; font-weight:600; color:#0f172a;">{{salon_name}}</td></tr>
+    <tr><td style="padding:8px 0; color:#64748b; font-weight:500;">Cafe</td><td style="padding:8px 0; text-align:right; font-weight:600; color:#0f172a;">{{salon_name}}</td></tr>
     <tr><td colspan="2" style="padding:4px 0;"><hr style="border:none; border-top:1px dashed #cbd5e1; margin:0;" /></td></tr>
     <tr><td style="padding:8px 0; color:#64748b; font-weight:500;">Date & Time</td><td style="padding:8px 0; text-align:right; font-weight:600; color:#0f172a;">Thursday, August 06, 2026 at 10:00 AM</td></tr>
   </table>
@@ -231,7 +231,7 @@ testEmailRouter.get("/send-all", async (req, res) => {
 <p style="color:#64748b; text-align:center; font-size:14px; margin:0 0 28px 0;">Your appointment has been cancelled</p>
 <div style="background:#fef2f2; border:1px solid #fecaca; border-radius:12px; padding:24px; margin-bottom:24px;">
   <table width="100%" cellpadding="0" cellspacing="0" style="font-size:15px; color:#334155;">
-    <tr><td style="padding:8px 0; color:#64748b; font-weight:500;">Salon</td><td style="padding:8px 0; text-align:right; font-weight:600; color:#0f172a;">{{salon_name}}</td></tr>
+    <tr><td style="padding:8px 0; color:#64748b; font-weight:500;">Cafe</td><td style="padding:8px 0; text-align:right; font-weight:600; color:#0f172a;">{{salon_name}}</td></tr>
     <tr><td colspan="2" style="padding:4px 0;"><hr style="border:none; border-top:1px dashed #cbd5e1; margin:0;" /></td></tr>
     <tr><td style="padding:8px 0; color:#64748b; font-weight:500;">Scheduled For</td><td style="padding:8px 0; text-align:right; font-weight:600; color:#0f172a;">Thursday, August 06, 2026 at 10:00 AM</td></tr>
   </table>
@@ -502,7 +502,7 @@ testEmailRouter.get("/send-all", async (req, res) => {
       const renderedSubject = renderTemplateText(tmpl.title, vars);
       await sendMail({
         to: TO,
-        subject: `[${salonName}] ${renderedSubject}`,
+        subject: `[${cafeName}] ${renderedSubject}`,
         html: buildEmailHtml(renderedContent, vars),
         text: renderedContent.replace(/<[^>]+>/g, "")
       });

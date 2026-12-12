@@ -181,7 +181,7 @@ const fallbackTemplates = {
 <div style="background:#fffbeb; border:1px solid #fde68a; border-radius:12px; padding:24px; margin-bottom:24px;">
   <table width="100%" cellpadding="0" cellspacing="0" style="font-size:15px; color:#334155;">
     <tr>
-      <td style="padding:8px 0; color:#64748b; font-weight:500;">Salon</td>
+      <td style="padding:8px 0; color:#64748b; font-weight:500;">Cafe</td>
       <td style="padding:8px 0; text-align:right; font-weight:600; color:#0f172a;">{{salon_name}}</td>
     </tr>
     <tr>
@@ -209,7 +209,7 @@ const fallbackTemplates = {
 <div style="background:#fef2f2; border:1px solid #fecaca; border-radius:12px; padding:24px; margin-bottom:24px;">
   <table width="100%" cellpadding="0" cellspacing="0" style="font-size:15px; color:#334155;">
     <tr>
-      <td style="padding:8px 0; color:#64748b; font-weight:500;">Salon</td>
+      <td style="padding:8px 0; color:#64748b; font-weight:500;">Cafe</td>
       <td style="padding:8px 0; text-align:right; font-weight:600; color:#0f172a;">{{salon_name}}</td>
     </tr>
     <tr>
@@ -529,12 +529,12 @@ const fallbackTemplates = {
   }
 };
 
-const resolveMessageTemplate = async (salonId, templateType) => {
+const resolveMessageTemplate = async (cafeId, templateType) => {
   const normalizedType = normalizeTemplateType(templateType);
   const fallback = fallbackTemplates[normalizedType];
   if (!fallback) return null;
   const existing = await prisma.messageTemplate.findUnique({
-    where: { salonId_type: { salonId, type: normalizedType } }
+    where: { cafeId_type: { cafeId, type: normalizedType } }
   });
   if (existing) {
     if (existing.title !== fallback.title || existing.content !== fallback.content) {
@@ -547,7 +547,7 @@ const resolveMessageTemplate = async (salonId, templateType) => {
   }
   return prisma.messageTemplate.create({
     data: {
-      salonId,
+      cafeId,
       type: normalizedType,
       title: fallback.title,
       content: fallback.content,
@@ -556,10 +556,10 @@ const resolveMessageTemplate = async (salonId, templateType) => {
   });
 };
 
-const areNotificationEmailsEnabled = async (salonId) => {
-  if (!salonId) return true;
-  const setting = await prisma.salonSetting.findFirst({
-    where: { salonId, branchId: null },
+const areNotificationEmailsEnabled = async (cafeId) => {
+  if (!cafeId) return true;
+  const setting = await prisma.cafeSetting.findFirst({
+    where: { cafeId, branchId: null },
     select: { advancedSettings: true }
   });
   return setting?.advancedSettings?.notificationSettings?.emailEnabled !== false;
@@ -600,7 +600,7 @@ export const buildEmailHtml = (textContent, variables) => `
             <!-- Header -->
             <tr>
               <td style="background-color:#0f172a; padding:32px 28px; text-align:center;">
-                <h1 style="color:#ffffff; margin:0; font-size:24px; font-weight:800; letter-spacing:-0.5px;">${variables.salon_name || "Salon"}</h1>
+                <h1 style="color:#ffffff; margin:0; font-size:24px; font-weight:800; letter-spacing:-0.5px;">${variables.salon_name || "Cafe"}</h1>
                 <p style="color:#94a3b8; margin:6px 0 0 0; font-size:11px; letter-spacing:2px; text-transform:uppercase;">NOTIFICATION</p>
               </td>
             </tr>
@@ -621,7 +621,7 @@ export const buildEmailHtml = (textContent, variables) => `
             <!-- Footer -->
             <tr>
               <td style="padding:20px 28px; text-align:center; background-color:#f8fafc;">
-                <p style="font-size:12px; color:#64748b; margin:0 0 4px 0;">&copy; ${new Date().getFullYear()} ${variables.salon_name || "Salon"}. All rights reserved.</p>
+                <p style="font-size:12px; color:#64748b; margin:0 0 4px 0;">&copy; ${new Date().getFullYear()} ${variables.salon_name || "Cafe"}. All rights reserved.</p>
                 <p style="font-size:11px; color:#94a3b8; margin:0;">This is an automated notification. Please do not reply directly to this email.</p>
               </td>
             </tr>
@@ -637,15 +637,15 @@ export const buildEmailHtml = (textContent, variables) => `
 </body>
 </html>`;
 
-export const attemptCustomerTemplateEmail = async ({ salonId, toEmail, templateType, context = {} }) => {
+export const attemptCustomerTemplateEmail = async ({ cafeId, toEmail, templateType, context = {} }) => {
   try {
-    const variables = await resolveTemplateContext(salonId, context);
+    const variables = await resolveTemplateContext(cafeId, context);
 
     // Auto-dispatch WhatsApp template if recipient phone exists
     const customerPhone = variables.customer_phone || variables.customerPhone || context.phone || context.customerPhone;
     if (customerPhone) {
       dispatchWhatsAppTemplate({
-        salonId,
+        cafeId,
         to: customerPhone,
         templateType,
         contextPayload: context
@@ -656,18 +656,18 @@ export const attemptCustomerTemplateEmail = async ({ salonId, toEmail, templateT
       return { skipped: true, reason: "missing-email-recipient" };
     }
 
-    const emailEnabled = await areNotificationEmailsEnabled(salonId);
+    const emailEnabled = await areNotificationEmailsEnabled(cafeId);
     if (!emailEnabled) {
       return { skipped: true, reason: "email-alerts-disabled" };
     }
 
-    const template = await resolveMessageTemplate(salonId, templateType);
+    const template = await resolveMessageTemplate(cafeId, templateType);
     if (!template?.content) {
       return { skipped: true, reason: "missing-template" };
     }
 
     const textContent = renderTemplateText(template.content, variables);
-    const subject = template.title || "Salon update";
+    const subject = template.title || "Cafe update";
     
     const html = buildEmailHtml(textContent, variables);
 

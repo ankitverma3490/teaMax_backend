@@ -1,29 +1,29 @@
 import { prisma } from "../../../lib/prisma.js";
 import { attemptCustomerTemplateEmail } from "../../../lib/emailNotifications.js";
 import { createAuditLog, createStaffNotification } from "../../../lib/phase4.js";
-import { requireFeatureEnabled, requireSalonPermission } from "../../../middlewares/rbac.js";
+import { requireFeatureEnabled, requireCafePermission } from "../../../middlewares/rbac.js";
 import { schemas, validate } from "../../../middlewares/validate.js";
 
 export const registerFeedbackRoutes = (ownerRouter) => {
-  ownerRouter.get("/feedback", requireFeatureEnabled("feedback"), requireSalonPermission("feedback", "view"), async (req, res) => {
+  ownerRouter.get("/feedback", requireFeatureEnabled("feedback"), requireCafePermission("feedback", "view"), async (req, res) => {
     const where = {
-      salonId: req.salonId,
+      cafeId: req.cafeId,
       ...(req.query.status ? { status: String(req.query.status) } : {}),
-      ...(req.query.staffUserSalonId ? { staffUserSalonId: String(req.query.staffUserSalonId) } : {}),
+      ...(req.query.staffUserCafeId ? { staffUserCafeId: String(req.query.staffUserCafeId) } : {}),
       ...(req.query.branchId ? { branchId: String(req.query.branchId) } : {})
     };
     res.json(await prisma.customerFeedback.findMany({
       where,
-      include: { customer: true, appointment: true, invoice: true, branch: true, service: true, staffUserSalon: { include: { user: true } } },
+      include: { customer: true, appointment: true, invoice: true, branch: true, service: true, staffUserCafe: { include: { user: true } } },
       orderBy: { createdAt: "desc" }
     }));
   });
 
-  ownerRouter.get("/feedback/reports", requireFeatureEnabled("feedback"), requireSalonPermission("feedback", "view"), async (req, res) => {
+  ownerRouter.get("/feedback/reports", requireFeatureEnabled("feedback"), requireCafePermission("feedback", "view"), async (req, res) => {
     const branchId = req.query.branchId ? String(req.query.branchId) : null;
     const rows = await prisma.customerFeedback.findMany({
-      where: { salonId: req.salonId, ...(branchId ? { branchId } : {}) },
-      include: { branch: true, service: true, staffUserSalon: { include: { user: true } } }
+      where: { cafeId: req.cafeId, ...(branchId ? { branchId } : {}) },
+      include: { branch: true, service: true, staffUserCafe: { include: { user: true } } }
     });
     const averageRating = rows.length ? rows.reduce((sum, row) => sum + row.rating, 0) / rows.length : 0;
     res.json({
@@ -36,8 +36,8 @@ export const registerFeedbackRoutes = (ownerRouter) => {
     });
   });
 
-  ownerRouter.get("/feedback/settings", requireFeatureEnabled("feedback"), requireSalonPermission("feedback", "view"), async (req, res) => {
-    const setting = await prisma.salonSetting.findFirst({ where: { salonId: req.salonId, branchId: null } });
+  ownerRouter.get("/feedback/settings", requireFeatureEnabled("feedback"), requireCafePermission("feedback", "view"), async (req, res) => {
+    const setting = await prisma.cafeSetting.findFirst({ where: { cafeId: req.cafeId, branchId: null } });
     res.json({
       whatsappNumber: setting?.whatsappNumber || "",
       bookingNotes: setting?.bookingNotes || "",
@@ -45,28 +45,28 @@ export const registerFeedbackRoutes = (ownerRouter) => {
     });
   });
 
-  ownerRouter.get("/feedback/:id", requireFeatureEnabled("feedback"), requireSalonPermission("feedback", "view"), async (req, res) => {
+  ownerRouter.get("/feedback/:id", requireFeatureEnabled("feedback"), requireCafePermission("feedback", "view"), async (req, res) => {
     const row = await prisma.customerFeedback.findFirst({
-      where: { id: req.params.id, salonId: req.salonId },
-      include: { customer: true, appointment: true, invoice: true, branch: true, service: true, staffUserSalon: { include: { user: true } } }
+      where: { id: req.params.id, cafeId: req.cafeId },
+      include: { customer: true, appointment: true, invoice: true, branch: true, service: true, staffUserCafe: { include: { user: true } } }
     });
     if (!row) return res.status(404).json({ message: "Feedback not found" });
     res.json(row);
   });
 
-  ownerRouter.post("/feedback", requireFeatureEnabled("feedback"), requireSalonPermission("feedback", "create"), async (req, res) => {
+  ownerRouter.post("/feedback", requireFeatureEnabled("feedback"), requireCafePermission("feedback", "create"), async (req, res) => {
     if (!req.body?.customerId || req.body?.rating === undefined) {
       return res.status(400).json({ message: "customerId and rating are required" });
     }
     const row = await prisma.customerFeedback.create({
       data: {
-        salonId: req.salonId,
+        cafeId: req.cafeId,
         customerId: req.body.customerId,
         appointmentId: req.body.appointmentId || null,
         invoiceId: req.body.invoiceId || null,
         branchId: req.body.branchId || null,
         serviceId: req.body.serviceId || null,
-        staffUserSalonId: req.body.staffUserSalonId || null,
+        staffUserCafeId: req.body.staffUserCafeId || null,
         rating: req.body.rating,
         message: req.body.message || null,
         status: req.body.status || "NEW",
@@ -77,7 +77,7 @@ export const registerFeedbackRoutes = (ownerRouter) => {
     });
     if (row.rating <= 2) {
       await createStaffNotification({
-        salonId: req.salonId,
+        cafeId: req.cafeId,
         title: "Negative feedback received",
         message: "A customer submitted low-rated feedback that needs attention.",
         type: "FEEDBACK_ALERT",
@@ -85,7 +85,7 @@ export const registerFeedbackRoutes = (ownerRouter) => {
       });
     }
     await createAuditLog({
-      salonId: req.salonId,
+      cafeId: req.cafeId,
       actorUserId: req.user.userId,
       actorMembershipId: req.user.membershipId,
       module: "FEEDBACK",
@@ -97,8 +97,8 @@ export const registerFeedbackRoutes = (ownerRouter) => {
     res.status(201).json(row);
   });
 
-  ownerRouter.patch("/feedback/:id/status", requireFeatureEnabled("feedback"), requireSalonPermission("feedback", "edit"), validate(schemas.feedbackStatus), async (req, res) => {
-    const row = await prisma.customerFeedback.findFirst({ where: { id: req.params.id, salonId: req.salonId } });
+  ownerRouter.patch("/feedback/:id/status", requireFeatureEnabled("feedback"), requireCafePermission("feedback", "edit"), validate(schemas.feedbackStatus), async (req, res) => {
+    const row = await prisma.customerFeedback.findFirst({ where: { id: req.params.id, cafeId: req.cafeId } });
     if (!row) return res.status(404).json({ message: "Feedback not found" });
     const updated = await prisma.customerFeedback.update({
       where: { id: row.id },
@@ -109,7 +109,7 @@ export const registerFeedbackRoutes = (ownerRouter) => {
       }
     });
     await createAuditLog({
-      salonId: req.salonId,
+      cafeId: req.cafeId,
       actorUserId: req.user.userId,
       actorMembershipId: req.user.membershipId,
       module: "FEEDBACK",
@@ -121,9 +121,9 @@ export const registerFeedbackRoutes = (ownerRouter) => {
     res.json(updated);
   });
 
-  ownerRouter.post("/feedback/:id/follow-up", requireFeatureEnabled("feedback"), requireSalonPermission("feedback", "edit"), validate(schemas.feedbackFollowUp), async (req, res) => {
+  ownerRouter.post("/feedback/:id/follow-up", requireFeatureEnabled("feedback"), requireCafePermission("feedback", "edit"), validate(schemas.feedbackFollowUp), async (req, res) => {
     const row = await prisma.customerFeedback.findFirst({
-      where: { id: req.params.id, salonId: req.salonId },
+      where: { id: req.params.id, cafeId: req.cafeId },
       include: { customer: true }
     });
     if (!row) return res.status(404).json({ message: "Feedback not found" });
@@ -134,7 +134,7 @@ export const registerFeedbackRoutes = (ownerRouter) => {
       }
     });
     await attemptCustomerTemplateEmail({
-      salonId: req.salonId,
+      cafeId: req.cafeId,
       toEmail: row.customer?.email || "",
       templateType: "feedback_follow_up",
       context: {
@@ -143,7 +143,7 @@ export const registerFeedbackRoutes = (ownerRouter) => {
       }
     }).catch(() => {});
     await createAuditLog({
-      salonId: req.salonId,
+      cafeId: req.cafeId,
       actorUserId: req.user.userId,
       actorMembershipId: req.user.membershipId,
       module: "FEEDBACK",
@@ -155,12 +155,12 @@ export const registerFeedbackRoutes = (ownerRouter) => {
     res.json(updated);
   });
 
-  ownerRouter.delete("/feedback/:id", requireFeatureEnabled("feedback"), requireSalonPermission("feedback", "delete"), async (req, res) => {
-    const row = await prisma.customerFeedback.findFirst({ where: { id: req.params.id, salonId: req.salonId } });
+  ownerRouter.delete("/feedback/:id", requireFeatureEnabled("feedback"), requireCafePermission("feedback", "delete"), async (req, res) => {
+    const row = await prisma.customerFeedback.findFirst({ where: { id: req.params.id, cafeId: req.cafeId } });
     if (!row) return res.status(404).json({ message: "Feedback not found" });
     await prisma.customerFeedback.delete({ where: { id: row.id } });
     await createAuditLog({
-      salonId: req.salonId,
+      cafeId: req.cafeId,
       actorUserId: req.user.userId,
       actorMembershipId: req.user.membershipId,
       module: "FEEDBACK",

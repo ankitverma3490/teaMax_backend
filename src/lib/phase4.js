@@ -2,17 +2,17 @@ import { prisma } from "./prisma.js";
 
 const toNumber = (value) => Number(value || 0);
 
-const areInWebNotificationsEnabled = async (salonId) => {
-  if (!salonId) return true;
-  const setting = await prisma.salonSetting.findFirst({
-    where: { salonId, branchId: null },
+const areInWebNotificationsEnabled = async (cafeId) => {
+  if (!cafeId) return true;
+  const setting = await prisma.cafeSetting.findFirst({
+    where: { cafeId, branchId: null },
     select: { advancedSettings: true }
   });
   return setting?.advancedSettings?.notificationSettings?.pushEnabled !== false;
 };
 
 export const createAuditLog = async ({
-  salonId = null,
+  cafeId = null,
   actorUserId = null,
   actorMembershipId = null,
   module,
@@ -24,7 +24,7 @@ export const createAuditLog = async ({
   metadata = null
 }) => prisma.auditLog.create({
   data: {
-    salonId,
+    cafeId,
     actorUserId,
     actorMembershipId,
     module,
@@ -38,20 +38,20 @@ export const createAuditLog = async ({
 });
 
 export const createStaffNotification = async ({
-  salonId,
-  userSalonId = null,
+  cafeId,
+  userCafeId = null,
   title,
   message,
   type = null,
   linkUrl = null,
   metadata = null
 }) => {
-  const enabled = await areInWebNotificationsEnabled(salonId);
+  const enabled = await areInWebNotificationsEnabled(cafeId);
   if (!enabled) return { skipped: true, reason: "in-web-alerts-disabled" };
   return prisma.notification.create({
     data: {
-      salonId,
-      userSalonId,
+      cafeId,
+      userCafeId,
       title,
       message,
       type,
@@ -62,17 +62,17 @@ export const createStaffNotification = async ({
 };
 
 export const createCustomerNotification = async ({
-  salonId,
+  cafeId,
   customerId,
   title,
   message,
   linkUrl = null
 }) => {
-  const enabled = await areInWebNotificationsEnabled(salonId);
+  const enabled = await areInWebNotificationsEnabled(cafeId);
   if (!enabled) return { skipped: true, reason: "in-web-alerts-disabled" };
   return prisma.customerNotification.create({
     data: {
-      salonId,
+      cafeId,
       customerId,
       title,
       message,
@@ -81,16 +81,16 @@ export const createCustomerNotification = async ({
   });
 };
 
-export const getActiveLoyaltyRule = async (salonId, branchId = null) => {
+export const getActiveLoyaltyRule = async (cafeId, branchId = null) => {
   const exact = branchId
     ? await prisma.loyaltyRule.findFirst({
-        where: { salonId, branchId, isActive: true },
+        where: { cafeId, branchId, isActive: true },
         orderBy: { updatedAt: "desc" }
       })
     : null;
   if (exact) return exact;
   return prisma.loyaltyRule.findFirst({
-    where: { salonId, branchId: null, isActive: true },
+    where: { cafeId, branchId: null, isActive: true },
     orderBy: { updatedAt: "desc" }
   });
 };
@@ -120,7 +120,7 @@ export const getCustomerValidLoyaltyBalance = async (customerId) => {
 };
 
 export const recordLoyaltyTransaction = async ({
-  salonId,
+  cafeId,
   branchId = null,
   customerId,
   invoiceId = null,
@@ -150,7 +150,7 @@ export const recordLoyaltyTransaction = async ({
     });
     return tx.loyaltyTransaction.create({
       data: {
-        salonId,
+        cafeId,
         branchId,
         customerId,
         invoiceId,
@@ -169,8 +169,8 @@ export const recordLoyaltyTransaction = async ({
   // ── Notification dispatch (non-blocking) ─────────────────────────────────
   if (points > 0) {
     try {
-      const setting = await prisma.salonSetting.findFirst({
-        where: { salonId, branchId: null }
+      const setting = await prisma.cafeSetting.findFirst({
+        where: { cafeId, branchId: null }
       });
       const toggles = setting?.advancedSettings?.notificationSettings?.toggles || {};
       const emailEnabled = setting?.advancedSettings?.notificationSettings?.emailEnabled !== false;
@@ -178,7 +178,7 @@ export const recordLoyaltyTransaction = async ({
 
       if (toggles.loyaltyEarning !== false) {
         await createCustomerNotification({
-          salonId,
+          cafeId,
           customerId,
           title: "\uD83C\uDF1F Loyalty Points Earned!",
           message: `You earned ${points} loyalty points! Your new balance is ${nextBalance} points.`
@@ -189,7 +189,7 @@ export const recordLoyaltyTransaction = async ({
           if (recipient?.email) {
             const { attemptCustomerTemplateEmail } = await import("./emailNotifications.js");
             await attemptCustomerTemplateEmail({
-              salonId,
+              cafeId,
               toEmail: recipient.email,
               templateType: "loyalty_earning_template",
               context: { customerId, pointsEarned: points, newBalance: nextBalance }
@@ -200,7 +200,7 @@ export const recordLoyaltyTransaction = async ({
 
       if (isReferralTransaction && toggles.referrerRewardSMS !== false) {
         await createCustomerNotification({
-          salonId,
+          cafeId,
           customerId,
           title: "\uD83C\uDF89 Referral Reward Received!",
           message: `You earned ${points} bonus points for referring a friend! Balance: ${nextBalance} pts.`
@@ -211,7 +211,7 @@ export const recordLoyaltyTransaction = async ({
           if (recipient?.email) {
             const { attemptCustomerTemplateEmail } = await import("./emailNotifications.js");
             await attemptCustomerTemplateEmail({
-              salonId,
+              cafeId,
               toEmail: recipient.email,
               templateType: "referrer_reward_sms",
               context: { customerId, pointsEarned: points, note: note || "Referral Reward" }
@@ -250,7 +250,7 @@ export const reverseInvoiceLoyalty = async (tx, invoice, actorUser = null) => {
     await tx.customer.update({ where: { id: invoice.customerId }, data: { loyaltyPoints: runningBalance } });
     await tx.loyaltyTransaction.create({
       data: {
-        salonId: invoice.salonId,
+        cafeId: invoice.cafeId,
         branchId: invoice.branchId,
         customerId: invoice.customerId,
         invoiceId: invoice.id,
@@ -273,7 +273,7 @@ export const reverseInvoiceLoyalty = async (tx, invoice, actorUser = null) => {
     await tx.customer.update({ where: { id: invoice.customerId }, data: { loyaltyPoints: runningBalance } });
     await tx.loyaltyTransaction.create({
       data: {
-        salonId: invoice.salonId,
+        cafeId: invoice.cafeId,
         branchId: invoice.branchId,
         customerId: invoice.customerId,
         invoiceId: invoice.id,
@@ -304,7 +304,7 @@ export const calculateLoyaltyEarnPoints = ({ rule, invoiceSubtotal = 0, items = 
 };
 
 export const validateCouponForContext = async ({
-  salonId,
+  cafeId,
   code,
   customerId = null,
   branchId = null,
@@ -313,7 +313,7 @@ export const validateCouponForContext = async ({
   subtotal = 0
 }) => {
   const coupon = await prisma.coupon.findFirst({
-    where: { salonId, code, isArchived: false }
+    where: { cafeId, code, isArchived: false }
   });
   if (!coupon) {
     const error = new Error("Coupon not found");
@@ -376,7 +376,7 @@ export const validateCouponForContext = async ({
 };
 
 export const redeemGiftCardAmount = async ({
-  salonId,
+  cafeId,
   giftCardId,
   customerId = null,
   invoiceId = null,
@@ -384,7 +384,7 @@ export const redeemGiftCardAmount = async ({
   amountUsed
 }) => {
   const giftCard = await prisma.giftCard.findFirst({
-    where: { id: giftCardId, salonId, isActive: true }
+    where: { id: giftCardId, cafeId, isActive: true }
   });
   if (!giftCard) {
     const error = new Error("Gift card not found");
@@ -410,7 +410,7 @@ export const redeemGiftCardAmount = async ({
     });
     const redemption = await tx.giftCardRedemption.create({
       data: {
-        salonId,
+        cafeId,
         giftCardId: giftCard.id,
         customerId,
         invoiceId,

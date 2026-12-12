@@ -41,15 +41,15 @@ async function main() {
     "Service",
     "ServiceCategory",
     "StaffSchedule",
-    "UserSalon",
+    "UserCafe",
     "Branch",
     "CustomRole",
     "Subscription",
     "CatalogSetting",
     "EcommerceSetting",
-    "SalonSetting",
+    "CafeSetting",
     "User",
-    "Salon",
+    "Cafe",
     "Plan"
   ];
 
@@ -101,33 +101,33 @@ async function main() {
     }
   });
 
-  console.log("Seeding salon...");
+  console.log("Seeding cafe...");
 
-  const salon = await prisma.salon.create({
+  const cafe = await prisma.cafe.create({
     data: {
-      name: "Skillify",
-      slug: "skillify",
-      businessType: "Salon",
+      name: "Alpha Group Cafe",
+      slug: "alpha-group-cafe",
+      businessType: "Cafe",
       email: superAdminEmail,
       phone: "+919000442442",
       city: "Indore",
       country: "India",
       currency: "INR",
-      taxRate: 18,
+      taxRate: 5,
       trialStartsAt: new Date(),
       trialEndsAt: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000),
       status: "ACTIVE",
-      featureFlags: { pos: true, appointments: true, inventory: true, reports: true, publicCatalog: true, digitalCatalog: true, customerPortal: true, ecommerce: true, onlineOrders: true, campaigns: true, messageTemplates: true, catalogAnalytics: true, attendance: true }
+      featureFlags: { pos: true, appointments: false, inventory: true, reports: true, publicCatalog: true, digitalCatalog: true, customerPortal: true, ecommerce: true, onlineOrders: true, campaigns: true, messageTemplates: true, catalogAnalytics: true, attendance: true }
     }
   });
 
-  console.log("Seeding salon-user connection...");
+  console.log("Seeding cafe-user connection...");
 
-  await prisma.userSalon.create({
+  await prisma.userCafe.create({
     data: {
       userId: superAdmin.id,
-      salonId: salon.id,
-      salonRole: "SALON_OWNER",
+      cafeId: cafe.id,
+      cafeRole: "CAFE_OWNER",
       permissions: defaultOwnerPermissions
     }
   });
@@ -136,19 +136,19 @@ async function main() {
 
   const seniorStylistRole = await prisma.customRole.create({
     data: {
-      salonId: salon.id,
-      name: "Senior Stylist",
-      description: "Custom role for Senior Hair and Makeup Stylists",
-      permissions: { appointments: ["view", "create", "edit"], services: ["view"] }
+      cafeId: cafe.id,
+      name: "Head Barista",
+      description: "Custom role for Senior Baristas and Kitchen Staff",
+      permissions: { services: ["view"] }
     }
   });
 
   const receptionistRole = await prisma.customRole.create({
     data: {
-      salonId: salon.id,
-      name: "Receptionist Manager",
-      description: "Handles bookings, POS invoices, and customer registry",
-      permissions: { appointments: ["view", "create", "edit", "delete"], invoices: ["view", "create", "edit"], customers: ["view", "create", "edit"] }
+      cafeId: cafe.id,
+      name: "Cashier Manager",
+      description: "Handles POS billing, orders, and customer registry",
+      permissions: { invoices: ["view", "create", "edit"], customers: ["view", "create", "edit"], pos: ["view", "create"] }
     }
   });
 
@@ -157,7 +157,7 @@ async function main() {
   const branch1 = await prisma.branch.create({
     data: {
       id: "seed-main-branch",
-      salonId: salon.id,
+      cafeId: cafe.id,
       name: "Main Branch",
       address: "Connaught Place, New Delhi",
       phone: "+919999000111",
@@ -168,7 +168,7 @@ async function main() {
   const branch2 = await prisma.branch.create({
     data: {
       id: "seed-dha-branch",
-      salonId: salon.id,
+      cafeId: cafe.id,
       name: "DHA Branch",
       address: "DHA Phase 5, Mumbai",
       phone: "+919999000222",
@@ -179,7 +179,7 @@ async function main() {
   const branch3 = await prisma.branch.create({
     data: {
       id: "seed-gulberg-branch",
-      salonId: salon.id,
+      cafeId: cafe.id,
       name: "Gulberg Branch",
       address: "Gulberg Galleria, Bengaluru",
       phone: "+919999000333",
@@ -190,7 +190,7 @@ async function main() {
   const branch4 = await prisma.branch.create({
     data: {
       id: "seed-johar-branch",
-      salonId: salon.id,
+      cafeId: cafe.id,
       name: "Johar Town Branch",
       address: "Johar Town, Chennai",
       phone: "+919999000444",
@@ -214,16 +214,16 @@ async function main() {
       data: {
         email: staff.email,
         name: staff.name,
-        systemRole: "SALON_USER",
+        systemRole: "CAFE_USER",
         passwordHash: await bcrypt.hash("Staff@123", 10)
       }
     });
 
-    await prisma.userSalon.create({
+    await prisma.userCafe.create({
       data: {
         userId: userRecord.id,
-        salonId: salon.id,
-        salonRole: staff.role,
+        cafeId: cafe.id,
+        cafeRole: staff.role,
         branchId: staff.branchId,
         customRoleId: staff.customRoleId || null,
         phone: staff.phone,
@@ -236,24 +236,24 @@ async function main() {
 
   // Hair Services Tree
   const hairParent = await prisma.serviceCategory.create({
-    data: { salonId: salon.id, name: "Hair Services", isActive: true }
+    data: { cafeId: cafe.id, name: "Hair Services", isActive: true }
   });
   const hairCuts = await prisma.serviceCategory.create({
-    data: { salonId: salon.id, name: "Hair Cuts", parentId: hairParent.id, isActive: true }
+    data: { cafeId: cafe.id, name: "Hair Cuts", parentId: hairParent.id, isActive: true }
   });
   const hairStyling = await prisma.serviceCategory.create({
-    data: { salonId: salon.id, name: "Hair Styling", parentId: hairParent.id, isActive: true }
+    data: { cafeId: cafe.id, name: "Hair Styling", parentId: hairParent.id, isActive: true }
   });
 
   // Skin Care Tree
   const skinParent = await prisma.serviceCategory.create({
-    data: { salonId: salon.id, name: "Skin Care", isActive: true }
+    data: { cafeId: cafe.id, name: "Skin Care", isActive: true }
   });
   const facials = await prisma.serviceCategory.create({
-    data: { salonId: salon.id, name: "Facials", parentId: skinParent.id, isActive: true }
+    data: { cafeId: cafe.id, name: "Facials", parentId: skinParent.id, isActive: true }
   });
   const peels = await prisma.serviceCategory.create({
-    data: { salonId: salon.id, name: "Chemical Peels", parentId: skinParent.id, isActive: true }
+    data: { cafeId: cafe.id, name: "Chemical Peels", parentId: skinParent.id, isActive: true }
   });
 
   console.log("Seeding services...");
@@ -272,7 +272,7 @@ async function main() {
   for (const s of servicesData) {
     const serviceRecord = await prisma.service.create({
       data: {
-        salonId: salon.id,
+        cafeId: cafe.id,
         branchId: s.branchId,
         categoryId: s.categoryId,
         name: s.name,
@@ -289,10 +289,10 @@ async function main() {
   console.log("Seeding product categories & products...");
 
   const prodCat1 = await prisma.productCategory.create({
-    data: { salonId: salon.id, name: "Hair Care Products" }
+    data: { cafeId: cafe.id, name: "Hair Care Products" }
   });
   const prodCat2 = await prisma.productCategory.create({
-    data: { salonId: salon.id, name: "Skin Care Essentials" }
+    data: { cafeId: cafe.id, name: "Skin Care Essentials" }
   });
 
   const productsData = [
@@ -306,7 +306,7 @@ async function main() {
   for (const p of productsData) {
     await prisma.product.create({
       data: {
-        salonId: salon.id,
+        cafeId: cafe.id,
         branchId: branch1.id,
         categoryId: p.catId,
         name: p.name,
@@ -325,7 +325,7 @@ async function main() {
 
   const goldMembership = await prisma.membershipPlan.create({
     data: {
-      salonId: salon.id,
+      cafeId: cafe.id,
       name: "Gold Annual Membership",
       price: 5000,
       validityDays: 365,
@@ -338,7 +338,7 @@ async function main() {
 
   const skinClubMembership = await prisma.membershipPlan.create({
     data: {
-      salonId: salon.id,
+      cafeId: cafe.id,
       name: "Premium Skin Care Club",
       price: 2500,
       validityDays: 90,
@@ -353,7 +353,7 @@ async function main() {
 
   const hairPkg = await prisma.package.create({
     data: {
-      salonId: salon.id,
+      cafeId: cafe.id,
       name: "Hair Transformation Package",
       price: 4999,
       totalSessions: 5,
@@ -372,7 +372,7 @@ async function main() {
 
   const glowCombo = await prisma.package.create({
     data: {
-      salonId: salon.id,
+      cafeId: cafe.id,
       name: "Bridal Glow Combo",
       price: 11999,
       totalSessions: 4,
@@ -412,7 +412,7 @@ async function main() {
   for (const c of customersData) {
     await prisma.customer.create({
       data: {
-        salonId: salon.id,
+        cafeId: cafe.id,
         name: c.name,
         phone: c.phone,
         email: c.email,
@@ -427,7 +427,7 @@ async function main() {
 
   const catalogSettingPayload = {
     catalogEnabled: true,
-    customSlug: "demo-salon",
+    customSlug: "demo-cafe",
     showServices: true,
     showPackages: true,
     showMemberships: true,
@@ -439,7 +439,7 @@ async function main() {
 
   await prisma.catalogSetting.create({
     data: {
-      salonId: salon.id,
+      cafeId: cafe.id,
       branchId: null,
       ...catalogSettingPayload
     }
@@ -447,10 +447,10 @@ async function main() {
 
   await prisma.ecommerceSetting.create({
     data: {
-      salonId: salon.id,
+      cafeId: cafe.id,
       storeEnabled: true,
       allowCod: true,
-      allowPayAtSalon: true,
+      allowPayAtCafe: true,
       pickupEnabled: true
     }
   });
@@ -458,7 +458,7 @@ async function main() {
   await prisma.subscription.create({
     data: {
       id: "seed-demo-subscription",
-      salonId: salon.id,
+      cafeId: cafe.id,
       planId: growthPlan.id,
       status: "ACTIVE",
       paymentStatus: "PAID",
@@ -471,8 +471,8 @@ async function main() {
   console.log("Database seeded successfully!");
   console.log({
     superAdmin: superAdmin.email,
-    owner: owner.email,
-    salonId: salon.id,
+    owner: superAdmin.email,
+    cafeId: cafe.id,
     branchesCount: 4,
     staffCount: 6,
     servicesCount: seededServices.length,

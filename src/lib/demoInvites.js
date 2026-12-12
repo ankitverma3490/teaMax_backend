@@ -12,13 +12,13 @@ const slugify = (value) =>
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "")
-    .slice(0, 40) || "demo-salon";
+    .slice(0, 40) || "demo-cafe";
 
 const createUniqueSlug = async (tx, baseLabel) => {
   const base = slugify(baseLabel);
   let slug = base;
   let counter = 1;
-  while (await tx.salon.findUnique({ where: { slug } })) {
+  while (await tx.cafe.findUnique({ where: { slug } })) {
     slug = `${base}-${counter}`;
     counter += 1;
   }
@@ -31,18 +31,18 @@ const buildInviteLink = ({ token, loginAccessToken, email }) =>
 const buildOwnerLoginLink = ({ email, loginAccessToken }) =>
   `${frontendBaseUrl()}/login?email=${encodeURIComponent(email)}&access=${encodeURIComponent(loginAccessToken)}`;
 
-export const buildInviteEmail = ({ ownerName, salonName, trialEndsAt, inviteLink, loginLink }) => {
+export const buildInviteEmail = ({ ownerName, cafeName, trialEndsAt, inviteLink, loginLink }) => {
   const trialEndLabel = new Date(trialEndsAt).toLocaleDateString("en-US", {
     year: "numeric",
     month: "long",
     day: "numeric"
   });
 
-  const subject = `Your Skillify demo is ready for ${salonName}`;
+  const subject = `Your Skillify demo is ready for ${cafeName}`;
   const text = [
     `Hi ${ownerName},`,
     "",
-    `Your 7-day Skillify trial for ${salonName} is now ready.`,
+    `Your 7-day Skillify trial for ${cafeName} is now ready.`,
     `Trial ends: ${trialEndLabel}`,
     "",
     "Use this secure link to set your password:",
@@ -59,7 +59,7 @@ export const buildInviteEmail = ({ ownerName, salonName, trialEndsAt, inviteLink
     <div style="font-family:Arial,sans-serif;background:#f7f4ef;padding:32px;color:#18212c;">
       <div style="max-width:640px;margin:0 auto;background:#ffffff;border-radius:24px;padding:32px;border:1px solid rgba(24,33,44,0.08);">
         <p style="font-size:12px;letter-spacing:0.18em;text-transform:uppercase;color:#8a4b08;margin:0 0 12px;">Skillify Demo Access</p>
-        <h1 style="margin:0 0 14px;font-size:32px;line-height:1.15;">Your ${salonName} trial is ready.</h1>
+        <h1 style="margin:0 0 14px;font-size:32px;line-height:1.15;">Your ${cafeName} trial is ready.</h1>
         <p style="font-size:16px;line-height:1.7;margin:0 0 20px;">Hi ${ownerName}, your 7-day trial environment has been created. Set your password using the secure link below and then access your panel with your account email.</p>
         <div style="background:#fff7ed;border-radius:18px;padding:18px 20px;margin:0 0 20px;">
           <p style="margin:0;"><strong>Trial ends:</strong> ${trialEndLabel}</p>
@@ -91,7 +91,7 @@ export const issuePasswordSetupToken = async ({ tx = prisma, userId, demoLeadId,
   return rawToken;
 };
 
-export const approveDemoLead = async ({ leadId, actorName, trialDays = 7, planId, salonName, reviewNote, businessType }) => {
+export const approveDemoLead = async ({ leadId, actorName, trialDays = 7, planId, cafeName, reviewNote, businessType }) => {
   const lead = await prisma.demoLead.findUnique({ where: { id: leadId } });
   if (!lead) {
     return { error: { status: 404, message: "Demo lead not found" } };
@@ -99,7 +99,7 @@ export const approveDemoLead = async ({ leadId, actorName, trialDays = 7, planId
   if (lead.status === "REJECTED") {
     return { error: { status: 400, message: "Rejected demo lead cannot be approved directly" } };
   }
-  if (lead.status === "APPROVED" && lead.salonId && lead.approvedUserId) {
+  if (lead.status === "APPROVED" && lead.cafeId && lead.approvedUserId) {
     return { error: { status: 400, message: "Demo lead is already approved. Use resend invite if needed." } };
   }
 
@@ -121,18 +121,18 @@ export const approveDemoLead = async ({ leadId, actorName, trialDays = 7, planId
   endsAt.setDate(endsAt.getDate() + Number(trialDays || 7));
 
   const result = await prisma.$transaction(async (tx) => {
-    const finalSalonName = salonName?.trim() || `${lead.name.split(" ")[0] || "Demo"} Salon`;
+    const finalSalonName = cafeName?.trim() || `${lead.name.split(" ")[0] || "Demo"} Cafe`;
     const slug = await createUniqueSlug(tx, finalSalonName);
     const tempPassword = generateTemporaryPassword();
     const ownerPasswordHash = await bcrypt.hash(tempPassword, 10);
 
-    const salon = await tx.salon.create({
+    const cafe = await tx.cafe.create({
       data: {
         name: finalSalonName,
         slug,
         email: lead.email,
         phone: lead.phone,
-        businessType: businessType || "Salon",
+        businessType: businessType || "Cafe",
         status: "TRIAL",
         trialStartsAt: startsAt,
         trialEndsAt: endsAt,
@@ -144,25 +144,25 @@ export const approveDemoLead = async ({ leadId, actorName, trialDays = 7, planId
       data: {
         email: lead.email,
         name: lead.name,
-        systemRole: "SALON_USER",
+        systemRole: "CAFE_USER",
         passwordHash: ownerPasswordHash,
         passwordSetupRequired: true,
         isDemoAccount: true
       }
     });
 
-    await tx.userSalon.create({
+    await tx.userCafe.create({
       data: {
         userId: owner.id,
-        salonId: salon.id,
-        salonRole: "SALON_OWNER",
+        cafeId: cafe.id,
+        cafeRole: "CAFE_OWNER",
         permissions: defaultOwnerPermissions
       }
     });
 
     const subscription = await tx.subscription.create({
       data: {
-        salonId: salon.id,
+        cafeId: cafe.id,
         planId: plan.id,
         status: "TRIAL",
         paymentStatus: "PENDING",
@@ -194,7 +194,7 @@ export const approveDemoLead = async ({ leadId, actorName, trialDays = 7, planId
       where: { id: lead.id },
       data: {
         status: "APPROVED",
-        salonId: salon.id,
+        cafeId: cafe.id,
         approvedUserId: owner.id,
         reviewedAt: new Date(),
         reviewedByName: actorName,
@@ -202,19 +202,19 @@ export const approveDemoLead = async ({ leadId, actorName, trialDays = 7, planId
       }
     });
 
-    return { salon, owner, subscription, rawToken, lead: updatedLead };
+    return { cafe, owner, subscription, rawToken, lead: updatedLead };
   });
 
   const loginAccessToken = signLoginAccessToken({
     userId: result.owner.id,
     email: result.owner.email,
-    salonId: result.salon.id
+    cafeId: result.cafe.id
   });
   const inviteLink = buildInviteLink({ token: result.rawToken, loginAccessToken, email: result.owner.email });
   const loginLink = buildOwnerLoginLink({ email: result.owner.email, loginAccessToken });
   const emailContent = buildInviteEmail({
     ownerName: result.owner.name,
-    salonName: result.salon.name,
+    cafeName: result.cafe.name,
     trialEndsAt: result.subscription.endsAt,
     inviteLink,
     loginLink
@@ -241,7 +241,7 @@ export const approveDemoLead = async ({ leadId, actorName, trialDays = 7, planId
 
   return {
     leadId: result.lead.id,
-    salon: result.salon,
+    cafe: result.cafe,
     owner: result.owner,
     subscription: result.subscription,
     inviteLink,
@@ -253,20 +253,20 @@ export const approveDemoLead = async ({ leadId, actorName, trialDays = 7, planId
 
 export const resendDemoInvite = async ({ leadId }) => {
   const lead = await prisma.demoLead.findUnique({ where: { id: leadId } });
-  if (!lead || lead.status !== "APPROVED" || !lead.salonId || !lead.approvedUserId) {
+  if (!lead || lead.status !== "APPROVED" || !lead.cafeId || !lead.approvedUserId) {
     return { error: { status: 400, message: "Only approved demo leads can receive a resent invite." } };
   }
 
-  const [owner, subscription, salon] = await Promise.all([
+  const [owner, subscription, cafe] = await Promise.all([
     prisma.user.findUnique({ where: { id: lead.approvedUserId } }),
     prisma.subscription.findFirst({
-      where: { salonId: lead.salonId, status: { in: ["TRIAL", "ACTIVE"] } },
+      where: { cafeId: lead.cafeId, status: { in: ["TRIAL", "ACTIVE"] } },
       orderBy: { endsAt: "desc" }
     }),
-    prisma.salon.findUnique({ where: { id: lead.salonId } })
+    prisma.cafe.findUnique({ where: { id: lead.cafeId } })
   ]);
 
-  if (!owner || !subscription || !salon) {
+  if (!owner || !subscription || !cafe) {
     return { error: { status: 404, message: "Approved demo lead data is incomplete for resend." } };
   }
 
@@ -279,17 +279,17 @@ export const resendDemoInvite = async ({ leadId }) => {
   const loginAccessToken = signLoginAccessToken({
     userId: owner.id,
     email: owner.email,
-    salonId: salon.id
+    cafeId: cafe.id
   });
-  const inviteLink = buildInviteLink({ token: rawToken, salonId: salon.id, loginAccessToken, email: owner.email });
-  const loginLink = buildOwnerLoginLink({ salonId: salon.id, email: owner.email, loginAccessToken });
+  const inviteLink = buildInviteLink({ token: rawToken, cafeId: cafe.id, loginAccessToken, email: owner.email });
+  const loginLink = buildOwnerLoginLink({ cafeId: cafe.id, email: owner.email, loginAccessToken });
   const emailContent = buildInviteEmail({
     ownerName: owner.name,
-    salonName: salon.name,
+    cafeName: cafe.name,
     trialEndsAt: subscription.endsAt,
     inviteLink,
     loginLink,
-    salonId: salon.id
+    cafeId: cafe.id
   });
 
   let delivery;

@@ -1,5 +1,5 @@
 import { prisma } from "../../../lib/prisma.js";
-import { requireFeatureEnabled, requireSalonPermission } from "../../../middlewares/rbac.js";
+import { requireFeatureEnabled, requireCafePermission } from "../../../middlewares/rbac.js";
 import { appendTotalRow, isOwnScopedStaff, normalizeBranchId, toAmount } from "../../../lib/phase2.js";
 
 const parseDateSafe = (val, isEnd = false) => {
@@ -32,16 +32,16 @@ const buildInvoiceWhere = (req, branchId) => {
       : {});
 
   const itemsFilter = {};
-  if (stylistId) itemsFilter.staffUserSalonId = stylistId;
+  if (stylistId) itemsFilter.staffUserCafeId = stylistId;
   if (productId) itemsFilter.productId = productId;
   if (serviceId) itemsFilter.serviceId = serviceId;
 
   const useItemFilter = Object.keys(itemsFilter).length > 0;
 
   return {
-    salonId: req.salonId,
+    cafeId: req.cafeId,
     ...(branchId ? { branchId } : {}),
-    ...(isOwnScopedStaff(req, "reports") ? { items: { some: { staffUserSalonId: req.user.membershipId } } } : {}),
+    ...(isOwnScopedStaff(req, "reports") ? { items: { some: { staffUserCafeId: req.user.membershipId } } } : {}),
     ...(useItemFilter ? { items: { some: itemsFilter } } : {}),
     ...(categoryId ? { items: { some: { product: { categoryId } } } } : {}),
     ...(customerId ? { customerId } : {}),
@@ -83,11 +83,11 @@ const safeName = (s) => String(s || "").replace(/[\\]/g, "\\\\").replace(/[\\"]/
 
 export const registerMissingReportRoutes = (ownerRouter) => {
   // ============ Service Reminder ============
-  ownerRouter.get("/reports/service-reminder", requireFeatureEnabled("appointments"), requireSalonPermission("appointments", "view"), async (req, res) => {
+  ownerRouter.get("/reports/service-reminder", requireFeatureEnabled("appointments"), requireCafePermission("appointments", "view"), async (req, res) => {
     const { startDate, endDate } = buildDateRange(req);
     const branchId = normalizeBranchId(req.query.branchId);
     const customers = await prisma.customer.findMany({
-      where: { salonId: req.salonId, appointments: { some: { salonId: req.salonId, status: "COMPLETED", startAt: { gte: startDate, lte: endDate } } } },
+      where: { cafeId: req.cafeId, appointments: { some: { cafeId: req.cafeId, status: "COMPLETED", startAt: { gte: startDate, lte: endDate } } } },
       include: { appointments: { where: { status: "COMPLETED", startAt: { gte: startDate, lte: endDate } }, include: { items: { include: { service: true } }, branch: true }, orderBy: { startAt: "desc" }, take: 1 } },
       take: 200
     });
@@ -113,11 +113,11 @@ export const registerMissingReportRoutes = (ownerRouter) => {
   });
 
   // ============ Feedback ============
-  ownerRouter.get("/reports/feedback", requireFeatureEnabled("feedback"), requireSalonPermission("feedback", "view"), async (req, res) => {
+  ownerRouter.get("/reports/feedback", requireFeatureEnabled("feedback"), requireCafePermission("feedback", "view"), async (req, res) => {
     const { startDate, endDate } = buildDateRange(req);
     const feedback = await prisma.customerFeedback.findMany({
-      where: { salonId: req.salonId, createdAt: { gte: startDate, lte: endDate } },
-      include: { customer: true, service: true, staffUserSalon: { include: { user: true } } },
+      where: { cafeId: req.cafeId, createdAt: { gte: startDate, lte: endDate } },
+      include: { customer: true, service: true, staffUserCafe: { include: { user: true } } },
       orderBy: { createdAt: "desc" },
       take: 500
     });
@@ -126,7 +126,7 @@ export const registerMissingReportRoutes = (ownerRouter) => {
       "Date": f.createdAt,
       "Customer": f.customer?.name || "Walk-in",
       "Phone": f.customer?.phone || "-",
-      "Staff": f.staffUserSalon?.user?.name || "-",
+      "Staff": f.staffUserCafe?.user?.name || "-",
       "Service": f.service?.name || "-",
       "Rating": f.rating,
       "Comment": f.message || "-",
@@ -135,24 +135,24 @@ export const registerMissingReportRoutes = (ownerRouter) => {
   });
 
   // ============ Staff Attendance ============
-  ownerRouter.get("/reports/staff-attendance", requireFeatureEnabled("attendance"), requireSalonPermission("attendance", "view"), async (req, res) => {
+  ownerRouter.get("/reports/staff-attendance", requireFeatureEnabled("attendance"), requireCafePermission("attendance", "view"), async (req, res) => {
     try {
     const { startDate, endDate } = buildDateRange(req);
     const { stylistId } = buildReportFilters(req);
     const attendance = await prisma.attendanceRecord.findMany({
-      where: { salonId: req.salonId, attendanceDate: { gte: startDate, lte: endDate }, ...(stylistId ? { userSalonId: stylistId } : {}) },
-      include: { userSalon: { include: { user: true } } },
+      where: { cafeId: req.cafeId, attendanceDate: { gte: startDate, lte: endDate }, ...(stylistId ? { userCafeId: stylistId } : {}) },
+      include: { userCafe: { include: { user: true } } },
       orderBy: { attendanceDate: "desc" },
       take: 500
     });
     const grouped = {};
     attendance.forEach((a) => {
-      const key = a.userSalonId;
+      const key = a.userCafeId;
       if (!grouped[key]) {
         grouped[key] = {
-          staff: a.userSalon?.user?.name || "Unknown",
-          designation: a.userSalon?.designation || "-",
-          phone: a.userSalon?.user?.phone || "-",
+          staff: a.userCafe?.user?.name || "Unknown",
+          designation: a.userCafe?.designation || "-",
+          phone: a.userCafe?.user?.phone || "-",
           totalWorkingHours: 0,
           days: 0
         };
@@ -173,7 +173,7 @@ export const registerMissingReportRoutes = (ownerRouter) => {
   });
 
   // ============ Membership Redemption ============
-  ownerRouter.get("/reports/membership-redemption", requireFeatureEnabled("memberships"), requireSalonPermission("memberships", "view"), async (req, res) => {
+  ownerRouter.get("/reports/membership-redemption", requireFeatureEnabled("memberships"), requireCafePermission("memberships", "view"), async (req, res) => {
     try {
     const { startDate, endDate } = buildDateRange(req);
     const { customerId } = buildReportFilters(req);
@@ -181,7 +181,7 @@ export const registerMissingReportRoutes = (ownerRouter) => {
       where: {
         createdAt: { gte: startDate, lte: endDate },
         customerMembership: {
-          salonId: req.salonId,
+          cafeId: req.cafeId,
           ...(customerId ? { customerId } : {})
         }
       },
@@ -200,10 +200,10 @@ export const registerMissingReportRoutes = (ownerRouter) => {
   });
 
   // ============ Inter-Store Membership Report ============
-  ownerRouter.get("/reports/inter-store-membership", requireFeatureEnabled("memberships"), requireSalonPermission("memberships", "view"), async (req, res) => {
+  ownerRouter.get("/reports/inter-store-membership", requireFeatureEnabled("memberships"), requireCafePermission("memberships", "view"), async (req, res) => {
     try {
     const usage = await prisma.membershipUsage.findMany({
-      where: { customerMembership: { salonId: req.salonId } },
+      where: { customerMembership: { cafeId: req.cafeId } },
       include: {
         customerMembership: {
           include: {
@@ -229,7 +229,7 @@ export const registerMissingReportRoutes = (ownerRouter) => {
   });
 
   // ============ Package Redemption ============
-  ownerRouter.get("/reports/package-redemption", requireFeatureEnabled("packages"), requireSalonPermission("packages", "view"), async (req, res) => {
+  ownerRouter.get("/reports/package-redemption", requireFeatureEnabled("packages"), requireCafePermission("packages", "view"), async (req, res) => {
     try {
     const { startDate, endDate } = buildDateRange(req);
     const { customerId } = buildReportFilters(req);
@@ -237,7 +237,7 @@ export const registerMissingReportRoutes = (ownerRouter) => {
       where: {
         createdAt: { gte: startDate, lte: endDate },
         customerPackage: {
-          salonId: req.salonId,
+          cafeId: req.cafeId,
           ...(customerId ? { customerId } : {})
         }
       },
@@ -256,10 +256,10 @@ export const registerMissingReportRoutes = (ownerRouter) => {
   });
 
   // ============ Gift Card Sold Report ============
-  ownerRouter.get("/reports/gift-card-sold", requireFeatureEnabled("couponsGiftCards"), requireSalonPermission("couponsGiftCards", "view"), async (req, res) => {
+  ownerRouter.get("/reports/gift-card-sold", requireFeatureEnabled("couponsGiftCards"), requireCafePermission("couponsGiftCards", "view"), async (req, res) => {
     const { startDate, endDate } = buildDateRange(req);
     const cards = await prisma.giftCard.findMany({
-      where: { salonId: req.salonId, createdAt: { gte: startDate, lte: endDate } },
+      where: { cafeId: req.cafeId, createdAt: { gte: startDate, lte: endDate } },
       include: { customer: true, branch: true },
       orderBy: { createdAt: "desc" },
       take: 500
@@ -276,10 +276,10 @@ export const registerMissingReportRoutes = (ownerRouter) => {
   });
 
   // ============ Gift Card Redemption ============
-  ownerRouter.get("/reports/gift-card-redemption", requireFeatureEnabled("couponsGiftCards"), requireSalonPermission("couponsGiftCards", "view"), async (req, res) => {
+  ownerRouter.get("/reports/gift-card-redemption", requireFeatureEnabled("couponsGiftCards"), requireCafePermission("couponsGiftCards", "view"), async (req, res) => {
     const { startDate, endDate } = buildDateRange(req);
     const redemptions = await prisma.giftCardRedemption.findMany({
-      where: { createdAt: { gte: startDate, lte: endDate }, giftCard: { salonId: req.salonId } },
+      where: { createdAt: { gte: startDate, lte: endDate }, giftCard: { cafeId: req.cafeId } },
       include: { giftCard: true, invoice: true },
       orderBy: { createdAt: "desc" },
       take: 500
@@ -295,10 +295,10 @@ export const registerMissingReportRoutes = (ownerRouter) => {
   });
 
   // ============ Advance Received ============
-  ownerRouter.get("/reports/advance-received", requireFeatureEnabled("invoices"), requireSalonPermission("invoices", "view"), async (req, res) => {
+  ownerRouter.get("/reports/advance-received", requireFeatureEnabled("invoices"), requireCafePermission("invoices", "view"), async (req, res) => {
     const { startDate, endDate } = buildDateRange(req);
     const payments = await prisma.payment.findMany({
-      where: { salonId: req.salonId, type: "ADVANCE", createdAt: { gte: startDate, lte: endDate } },
+      where: { cafeId: req.cafeId, type: "ADVANCE", createdAt: { gte: startDate, lte: endDate } },
       include: { invoice: { include: { customer: true, items: true } } },
       orderBy: { createdAt: "desc" },
       take: 500
@@ -315,10 +315,10 @@ export const registerMissingReportRoutes = (ownerRouter) => {
   });
 
   // ============ Balance Received ============
-  ownerRouter.get("/reports/balance-received", requireFeatureEnabled("invoices"), requireSalonPermission("invoices", "view"), async (req, res) => {
+  ownerRouter.get("/reports/balance-received", requireFeatureEnabled("invoices"), requireCafePermission("invoices", "view"), async (req, res) => {
     const { startDate, endDate } = buildDateRange(req);
     const payments = await prisma.payment.findMany({
-      where: { salonId: req.salonId, type: "BALANCE", createdAt: { gte: startDate, lte: endDate } },
+      where: { cafeId: req.cafeId, type: "BALANCE", createdAt: { gte: startDate, lte: endDate } },
       include: { invoice: { include: { customer: true, items: true } } },
       orderBy: { createdAt: "desc" },
       take: 500
@@ -335,10 +335,10 @@ export const registerMissingReportRoutes = (ownerRouter) => {
   });
 
   // ============ Coupon Redemption ============
-  ownerRouter.get("/reports/coupon-redemption", requireFeatureEnabled("couponsGiftCards"), requireSalonPermission("couponsGiftCards", "view"), async (req, res) => {
+  ownerRouter.get("/reports/coupon-redemption", requireFeatureEnabled("couponsGiftCards"), requireCafePermission("couponsGiftCards", "view"), async (req, res) => {
     const { startDate, endDate } = buildDateRange(req);
     const redemptions = await prisma.couponRedemption.findMany({
-      where: { createdAt: { gte: startDate, lte: endDate }, coupon: { salonId: req.salonId } },
+      where: { createdAt: { gte: startDate, lte: endDate }, coupon: { cafeId: req.cafeId } },
       include: { coupon: true, customer: true, invoice: true },
       orderBy: { createdAt: "desc" },
       take: 500
@@ -354,10 +354,10 @@ export const registerMissingReportRoutes = (ownerRouter) => {
   });
 
   // ============ Tip Report ============
-  ownerRouter.get("/reports/tip", requireFeatureEnabled("invoices"), requireSalonPermission("invoices", "view"), async (req, res) => {
+  ownerRouter.get("/reports/tip", requireFeatureEnabled("invoices"), requireCafePermission("invoices", "view"), async (req, res) => {
     const { startDate, endDate } = buildDateRange(req);
     const tips = await prisma.payment.findMany({
-      where: { salonId: req.salonId, type: "TIP", createdAt: { gte: startDate, lte: endDate } },
+      where: { cafeId: req.cafeId, type: "TIP", createdAt: { gte: startDate, lte: endDate } },
       include: { invoice: { include: { customer: true, items: true } } },
       orderBy: { createdAt: "desc" },
       take: 500
@@ -376,7 +376,7 @@ export const registerMissingReportRoutes = (ownerRouter) => {
   });
 
   // ============ Complimentary Report ============
-  ownerRouter.get("/reports/complimentary", requireFeatureEnabled("invoices"), requireSalonPermission("invoices", "view"), async (req, res) => {
+  ownerRouter.get("/reports/complimentary", requireFeatureEnabled("invoices"), requireCafePermission("invoices", "view"), async (req, res) => {
     const { startDate, endDate } = buildDateRange(req);
     const invoices = await prisma.invoice.findMany({
       where: { ...buildInvoiceWhere(req, normalizeBranchId(req.query.branchId)), status: "PAID", total: 0, createdAt: { gte: startDate, lte: endDate } },
@@ -399,7 +399,7 @@ export const registerMissingReportRoutes = (ownerRouter) => {
   });
 
   // ============ GST Returns Report ============
-  ownerRouter.get("/reports/gst-returns", requireFeatureEnabled("invoices"), requireSalonPermission("invoices", "view"), async (req, res) => {
+  ownerRouter.get("/reports/gst-returns", requireFeatureEnabled("invoices"), requireCafePermission("invoices", "view"), async (req, res) => {
     const { startDate, endDate } = buildDateRange(req);
     const branchId = normalizeBranchId(req.query.branchId);
     const invoices = await prisma.invoice.findMany({
@@ -425,7 +425,7 @@ export const registerMissingReportRoutes = (ownerRouter) => {
   });
 
   // ============ GST Outwards Report ============
-  ownerRouter.get("/reports/gst-outwards", requireFeatureEnabled("invoices"), requireSalonPermission("invoices", "view"), async (req, res) => {
+  ownerRouter.get("/reports/gst-outwards", requireFeatureEnabled("invoices"), requireCafePermission("invoices", "view"), async (req, res) => {
     const { startDate, endDate } = buildDateRange(req);
     const branchId = normalizeBranchId(req.query.branchId);
     const invoices = await prisma.invoice.findMany({
@@ -447,9 +447,9 @@ export const registerMissingReportRoutes = (ownerRouter) => {
   });
 
   // ============ Guest Followups ============
-  ownerRouter.get("/reports/guest-followups", requireFeatureEnabled("customers"), requireSalonPermission("customers", "view"), async (req, res) => {
+  ownerRouter.get("/reports/guest-followups", requireFeatureEnabled("customers"), requireCafePermission("customers", "view"), async (req, res) => {
     const customers = await prisma.customer.findMany({
-      where: { salonId: req.salonId, lastVisitAt: { not: null } },
+      where: { cafeId: req.cafeId, lastVisitAt: { not: null } },
       include: { timeline: { where: { eventType: "FOLLOW_UP" }, orderBy: { createdAt: "desc" }, take: 1 } },
       orderBy: { lastVisitAt: "asc" },
       take: 200
@@ -470,12 +470,12 @@ export const registerMissingReportRoutes = (ownerRouter) => {
   });
 
   // ============ Material Received (Purchase Orders Received) ============
-  ownerRouter.get("/reports/material-received", requireFeatureEnabled("inventory"), requireSalonPermission("purchases", "view"), async (req, res) => {
+  ownerRouter.get("/reports/material-received", requireFeatureEnabled("inventory"), requireCafePermission("purchases", "view"), async (req, res) => {
     const { startDate, endDate } = buildDateRange(req);
     const { vendorId, productId, transactionId, vendorInvoiceId } = buildReportFilters(req);
     const orders = await prisma.purchaseOrder.findMany({
       where: {
-        salonId: req.salonId,
+        cafeId: req.cafeId,
         status: { in: ["RECEIVED", "PARTIALLY_RECEIVED"] },
         receivedAt: { gte: startDate, lte: endDate },
         ...(vendorId ? { vendorId } : {}),
@@ -507,10 +507,10 @@ export const registerMissingReportRoutes = (ownerRouter) => {
   });
 
   // ============ Reconcile Stock ============
-  ownerRouter.get("/reports/reconcile-stock", requireFeatureEnabled("inventory"), requireSalonPermission("purchases", "view"), async (req, res) => {
+  ownerRouter.get("/reports/reconcile-stock", requireFeatureEnabled("inventory"), requireCafePermission("purchases", "view"), async (req, res) => {
     const { startDate, endDate } = buildDateRange(req);
     const reconciliations = await prisma.stockReconciliation.findMany({
-      where: { salonId: req.salonId, createdAt: { gte: startDate, lte: endDate } },
+      where: { cafeId: req.cafeId, createdAt: { gte: startDate, lte: endDate } },
       include: { items: { include: { product: true } } },
       orderBy: { createdAt: "desc" },
       take: 500
@@ -532,10 +532,10 @@ export const registerMissingReportRoutes = (ownerRouter) => {
   });
 
   // ============ Consumable Tracking ============
-  ownerRouter.get("/reports/consumable-tracking", requireFeatureEnabled("inventory"), requireSalonPermission("inventory", "view"), async (req, res) => {
+  ownerRouter.get("/reports/consumable-tracking", requireFeatureEnabled("inventory"), requireCafePermission("inventory", "view"), async (req, res) => {
     const { startDate, endDate } = buildDateRange(req);
     const movements = await prisma.stockMovement.findMany({
-      where: { salonId: req.salonId, movementType: "CONSUMABLE_USAGE", createdAt: { gte: startDate, lte: endDate } },
+      where: { cafeId: req.cafeId, movementType: "CONSUMABLE_USAGE", createdAt: { gte: startDate, lte: endDate } },
       include: { product: true },
       orderBy: { createdAt: "desc" },
       take: 500
@@ -588,10 +588,10 @@ export const registerMissingReportRoutes = (ownerRouter) => {
   });
 
   // ============ Total Consumed ============
-  ownerRouter.get("/reports/total-consumed", requireFeatureEnabled("inventory"), requireSalonPermission("inventory", "view"), async (req, res) => {
+  ownerRouter.get("/reports/total-consumed", requireFeatureEnabled("inventory"), requireCafePermission("inventory", "view"), async (req, res) => {
     const { startDate, endDate } = buildDateRange(req);
     const movements = await prisma.stockMovement.findMany({
-      where: { salonId: req.salonId, movementType: "CONSUMABLE_USAGE", createdAt: { gte: startDate, lte: endDate } },
+      where: { cafeId: req.cafeId, movementType: "CONSUMABLE_USAGE", createdAt: { gte: startDate, lte: endDate } },
       include: { product: { include: { category: true } } },
       orderBy: { createdAt: "desc" }
     });
@@ -636,10 +636,10 @@ export const registerMissingReportRoutes = (ownerRouter) => {
   });
 
   // ============ Purchase Order Report ============
-  ownerRouter.get("/reports/purchase-order", requireFeatureEnabled("inventory"), requireSalonPermission("purchases", "view"), async (req, res) => {
+  ownerRouter.get("/reports/purchase-order", requireFeatureEnabled("inventory"), requireCafePermission("purchases", "view"), async (req, res) => {
     const { startDate, endDate } = buildDateRange(req);
     const orders = await prisma.purchaseOrder.findMany({
-      where: { salonId: req.salonId, orderedAt: { gte: startDate, lte: endDate } },
+      where: { cafeId: req.cafeId, orderedAt: { gte: startDate, lte: endDate } },
       include: { vendor: true, items: { include: { product: true } } },
       orderBy: { orderedAt: "desc" },
       take: 500
@@ -662,17 +662,17 @@ export const registerMissingReportRoutes = (ownerRouter) => {
   });
 
   // ============ Inventory Transaction Report ============
-  ownerRouter.get("/reports/inventory-transaction", requireFeatureEnabled("inventory"), requireSalonPermission("inventory", "view"), async (req, res) => {
+  ownerRouter.get("/reports/inventory-transaction", requireFeatureEnabled("inventory"), requireCafePermission("inventory", "view"), async (req, res) => {
     const { startDate, endDate } = buildDateRange(req);
     const { productId, stylistId } = buildReportFilters(req);
     const movements = await prisma.stockMovement.findMany({
       where: {
-        salonId: req.salonId,
+        cafeId: req.cafeId,
         createdAt: { gte: startDate, lte: endDate },
         ...(productId ? { productId } : {}),
-        ...(stylistId ? { userSalonId: stylistId } : {})
+        ...(stylistId ? { userCafeId: stylistId } : {})
       },
-      include: { product: true, branch: true, userSalon: { include: { user: true } } },
+      include: { product: true, branch: true, userCafe: { include: { user: true } } },
       orderBy: { createdAt: "desc" },
       take: 500
     });
@@ -683,12 +683,12 @@ export const registerMissingReportRoutes = (ownerRouter) => {
       "Qty": m.quantity,
       "Reference": m.referenceType ? `${m.referenceType}${m.referenceId ? ` #${m.referenceId.slice(-6)}` : ""}` : "-",
       "Branch": m.branch?.name || "-",
-      "Staff": m.userSalon?.user?.name || "-"
+      "Staff": m.userCafe?.user?.name || "-"
     })));
   });
 
   // ============ PnL Report ============
-  ownerRouter.get("/reports/pnl", requireFeatureEnabled("advancedReports"), requireSalonPermission("advancedReports", "view"), async (req, res) => {
+  ownerRouter.get("/reports/pnl", requireFeatureEnabled("advancedReports"), requireCafePermission("advancedReports", "view"), async (req, res) => {
     const { startDate, endDate } = buildDateRange(req);
     const branchId = normalizeBranchId(req.query.branchId);
 
@@ -705,7 +705,7 @@ export const registerMissingReportRoutes = (ownerRouter) => {
       .reduce((a, i) => a + toAmount(i.qty || 1) * toAmount(i.product?.costPrice || 0), 0), 0);
     // Services: actual consumable cost from StockMovement records
     const consumableMovements = await prisma.stockMovement.findMany({
-      where: { salonId: req.salonId, movementType: "CONSUMABLE_USAGE", createdAt: { gte: startDate, lte: endDate }, ...(branchId ? { branchId } : {}) },
+      where: { cafeId: req.cafeId, movementType: "CONSUMABLE_USAGE", createdAt: { gte: startDate, lte: endDate }, ...(branchId ? { branchId } : {}) },
       include: { product: true }
     });
     const consumableCogs = consumableMovements.reduce((sum, m) => sum + Math.abs(toAmount(m.quantity)) * toAmount(m.product?.costPrice || 0), 0);
@@ -713,7 +713,7 @@ export const registerMissingReportRoutes = (ownerRouter) => {
 
     // Expenses grouped by category
     const expenses = await prisma.expense.findMany({
-      where: { salonId: req.salonId, status: "APPROVED", expenseDate: { gte: startDate, lte: endDate } },
+      where: { cafeId: req.cafeId, status: "APPROVED", expenseDate: { gte: startDate, lte: endDate } },
       include: { category: true }
     });
     const expenseByCategory = {};

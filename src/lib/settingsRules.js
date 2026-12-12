@@ -5,12 +5,12 @@ export const toRuleNumber = (value, fallback = 0) => {
   return Number.isFinite(parsed) ? parsed : fallback;
 };
 
-export const getProgramSettings = async (salonId, key, fallback = {}) => {
-  if (!prisma?.salonSetting?.findFirst) {
+export const getProgramSettings = async (cafeId, key, fallback = {}) => {
+  if (!prisma?.cafeSetting?.findFirst) {
     return { ...fallback };
   }
-  const row = await prisma.salonSetting.findFirst({
-    where: { salonId, branchId: null },
+  const row = await prisma.cafeSetting.findFirst({
+    where: { cafeId, branchId: null },
     select: { advancedSettings: true }
   });
   const advancedSettings = typeof row?.advancedSettings === "object" && row.advancedSettings ? row.advancedSettings : {};

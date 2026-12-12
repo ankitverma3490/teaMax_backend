@@ -5,7 +5,7 @@ import { createStockMovement } from "../src/lib/phase2.js";
 const buildTx = ({
   product = {
     id: "product-1",
-    salonId: "salon-1",
+    cafeId: "cafe-1",
     branchId: "branch-1",
     name: "Retail Serum",
     currentStock: 10,
@@ -36,7 +36,7 @@ describe("phase2 stock helpers", () => {
     const tx = buildTx({ branchStock: 4 });
 
     const movement = await createStockMovement(tx, {
-      salonId: "salon-1",
+      cafeId: "cafe-1",
       branchId: "branch-2",
       productId: "product-1",
       quantity: 3,
@@ -58,7 +58,7 @@ describe("phase2 stock helpers", () => {
     const tx = buildTx({ branchStock: 1 });
 
     await expect(createStockMovement(tx, {
-      salonId: "salon-1",
+      cafeId: "cafe-1",
       branchId: "branch-2",
       productId: "product-1",
       quantity: -2,

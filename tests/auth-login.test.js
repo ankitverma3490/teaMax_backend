@@ -8,7 +8,7 @@ process.env.JWT_REFRESH_SECRET = "test-refresh-secret";
 const prismaMock = {
   user: { findUnique: vi.fn() },
   globalSetting: { findFirst: vi.fn() },
-  salon: { findUnique: vi.fn() },
+  cafe: { findUnique: vi.fn() },
   subscription: { findFirst: vi.fn() }
 };
 
@@ -38,27 +38,27 @@ describe("auth login", () => {
   beforeEach(() => {
     prismaMock.user.findUnique.mockReset();
     prismaMock.globalSetting.findFirst.mockReset();
-    prismaMock.salon.findUnique.mockReset();
+    prismaMock.cafe.findUnique.mockReset();
     prismaMock.subscription.findFirst.mockReset();
   });
 
-  it("logs salon users in by resolving their active membership from email", async () => {
+  it("logs cafe users in by resolving their active membership from email", async () => {
     prismaMock.user.findUnique.mockResolvedValue({
       id: "user-1",
-      name: "Salon User",
+      name: "Cafe User",
       email: "owner@test.com",
       passwordHash: "hashed",
-      systemRole: "SALON_USER",
+      systemRole: "CAFE_USER",
       memberships: [{
-        salonId: "salon-1",
-        salonRole: "SALON_OWNER",
+        cafeId: "cafe-1",
+        cafeRole: "CAFE_OWNER",
         permissions: {},
         createdAt: new Date("2026-01-01"),
-        salon: { id: "salon-1", status: "ACTIVE", featureFlags: { pos: true } }
+        cafe: { id: "cafe-1", status: "ACTIVE", featureFlags: { pos: true } }
       }]
     });
     prismaMock.globalSetting.findFirst.mockResolvedValue(null);
-    prismaMock.salon.findUnique.mockResolvedValue({ name: "Demo Salon", featureFlags: { pos: true } });
+    prismaMock.cafe.findUnique.mockResolvedValue({ name: "Demo Cafe", featureFlags: { pos: true } });
     prismaMock.subscription.findFirst.mockResolvedValue(null);
 
     const response = await request(buildApp()).post("/auth/login").send({
@@ -67,7 +67,7 @@ describe("auth login", () => {
     });
 
     expect(response.status).toBe(200);
-    expect(response.body.membership.salonId).toBe("salon-1");
+    expect(response.body.membership.cafeId).toBe("cafe-1");
   });
 
   it("blocks login while password setup is pending", async () => {
@@ -76,9 +76,9 @@ describe("auth login", () => {
       name: "Demo Owner",
       email: "owner@test.com",
       passwordHash: "hashed",
-      systemRole: "SALON_USER",
+      systemRole: "CAFE_USER",
       passwordSetupRequired: true,
-      memberships: [{ salonId: "salon-1", salonRole: "SALON_OWNER", permissions: {}, salon: { id: "salon-1", status: "ACTIVE", featureFlags: {} } }]
+      memberships: [{ cafeId: "cafe-1", cafeRole: "CAFE_OWNER", permissions: {}, cafe: { id: "cafe-1", status: "ACTIVE", featureFlags: {} } }]
     });
 
     const response = await request(buildApp()).post("/auth/login").send({
@@ -90,19 +90,19 @@ describe("auth login", () => {
     expect(response.body.message).toMatch(/Password setup is still pending/i);
   });
 
-  it("blocks inactive users before any salon membership resolution", async () => {
+  it("blocks inactive users before any cafe membership resolution", async () => {
     prismaMock.user.findUnique.mockResolvedValue({
       id: "user-1",
       name: "Inactive Staff",
       email: "owner@test.com",
       passwordHash: "hashed",
-      systemRole: "SALON_USER",
+      systemRole: "CAFE_USER",
       isActive: false,
       memberships: [{
-        salonId: "salon-1",
-        salonRole: "STAFF",
+        cafeId: "cafe-1",
+        cafeRole: "STAFF",
         permissions: {},
-        salon: { id: "salon-1", status: "ACTIVE", featureFlags: {} }
+        cafe: { id: "cafe-1", status: "ACTIVE", featureFlags: {} }
       }]
     });
 
@@ -115,13 +115,13 @@ describe("auth login", () => {
     expect(response.body.message).toMatch(/inactive/i);
   });
 
-  it("blocks salon users without matching membership", async () => {
+  it("blocks cafe users without matching membership", async () => {
     prismaMock.user.findUnique.mockResolvedValue({
       id: "user-1",
-      name: "Salon User",
+      name: "Cafe User",
       email: "owner@test.com",
       passwordHash: "hashed",
-      systemRole: "SALON_USER",
+      systemRole: "CAFE_USER",
       memberships: []
     });
     prismaMock.globalSetting.findFirst.mockResolvedValue(null);
@@ -132,21 +132,21 @@ describe("auth login", () => {
     });
 
     expect(response.status).toBe(403);
-    expect(response.body.message).toMatch(/No active salon membership/i);
+    expect(response.body.message).toMatch(/No active cafe membership/i);
   });
 
-  it("blocks salon users whose only membership belongs to a suspended salon", async () => {
+  it("blocks cafe users whose only membership belongs to a suspended cafe", async () => {
     prismaMock.user.findUnique.mockResolvedValue({
       id: "user-1",
       name: "Suspended Owner",
       email: "owner@test.com",
       passwordHash: "hashed",
-      systemRole: "SALON_USER",
+      systemRole: "CAFE_USER",
       memberships: [{
-        salonId: "salon-1",
-        salonRole: "SALON_OWNER",
+        cafeId: "cafe-1",
+        cafeRole: "CAFE_OWNER",
         permissions: {},
-        salon: { id: "salon-1", status: "SUSPENDED", featureFlags: {} }
+        cafe: { id: "cafe-1", status: "SUSPENDED", featureFlags: {} }
       }]
     });
     prismaMock.globalSetting.findFirst.mockResolvedValue(null);
@@ -157,21 +157,21 @@ describe("auth login", () => {
     });
 
     expect(response.status).toBe(403);
-    expect(response.body.message).toMatch(/No active salon membership/i);
+    expect(response.body.message).toMatch(/No active cafe membership/i);
   });
 
   it("blocks non-super-admin login during maintenance mode", async () => {
     prismaMock.user.findUnique.mockResolvedValue({
       id: "user-1",
-      name: "Salon User",
+      name: "Cafe User",
       email: "owner@test.com",
       passwordHash: "hashed",
-      systemRole: "SALON_USER",
+      systemRole: "CAFE_USER",
       memberships: [{
-        salonId: "salon-1",
-        salonRole: "SALON_OWNER",
+        cafeId: "cafe-1",
+        cafeRole: "CAFE_OWNER",
         permissions: {},
-        salon: { id: "salon-1", status: "ACTIVE", featureFlags: {} }
+        cafe: { id: "cafe-1", status: "ACTIVE", featureFlags: {} }
       }]
     });
     prismaMock.globalSetting.findFirst.mockResolvedValue({ maintenanceMode: true });
@@ -191,13 +191,13 @@ describe("auth login", () => {
       name: "Demo Owner",
       email: "owner@test.com",
       passwordHash: "hashed",
-      systemRole: "SALON_USER",
+      systemRole: "CAFE_USER",
       passwordSetupRequired: false,
       isDemoAccount: true,
-      memberships: [{ salonId: "salon-1", salonRole: "SALON_OWNER", permissions: {}, createdAt: new Date("2026-01-01"), salon: { id: "salon-1", status: "ACTIVE", featureFlags: {} } }]
+      memberships: [{ cafeId: "cafe-1", cafeRole: "CAFE_OWNER", permissions: {}, createdAt: new Date("2026-01-01"), cafe: { id: "cafe-1", status: "ACTIVE", featureFlags: {} } }]
     });
     prismaMock.globalSetting.findFirst.mockResolvedValue(null);
-    prismaMock.salon.findUnique.mockResolvedValue({ name: "Demo Salon", featureFlags: {} });
+    prismaMock.cafe.findUnique.mockResolvedValue({ name: "Demo Cafe", featureFlags: {} });
     prismaMock.subscription.findFirst.mockResolvedValue(null);
 
     const response = await request(buildApp()).post("/auth/login").send({
@@ -209,24 +209,24 @@ describe("auth login", () => {
     expect(response.body.message).toMatch(/secure login link/i);
   });
 
-  it("accepts demo accounts from the secure email link without a salonId field", async () => {
+  it("accepts demo accounts from the secure email link without a cafeId field", async () => {
     const loginAccessToken = signLoginAccessToken({
       userId: "user-1",
       email: "owner@test.com",
-      salonId: "salon-1"
+      cafeId: "cafe-1"
     });
     prismaMock.user.findUnique.mockResolvedValue({
       id: "user-1",
       name: "Demo Owner",
       email: "owner@test.com",
       passwordHash: "hashed",
-      systemRole: "SALON_USER",
+      systemRole: "CAFE_USER",
       passwordSetupRequired: false,
       isDemoAccount: true,
-      memberships: [{ salonId: "salon-1", salonRole: "SALON_OWNER", permissions: {}, createdAt: new Date("2026-01-01"), salon: { id: "salon-1", status: "ACTIVE", featureFlags: {} } }]
+      memberships: [{ cafeId: "cafe-1", cafeRole: "CAFE_OWNER", permissions: {}, createdAt: new Date("2026-01-01"), cafe: { id: "cafe-1", status: "ACTIVE", featureFlags: {} } }]
     });
     prismaMock.globalSetting.findFirst.mockResolvedValue(null);
-    prismaMock.salon.findUnique.mockResolvedValue({ name: "Demo Salon", featureFlags: {} });
+    prismaMock.cafe.findUnique.mockResolvedValue({ name: "Demo Cafe", featureFlags: {} });
     prismaMock.subscription.findFirst.mockResolvedValue(null);
 
     const response = await request(buildApp()).post("/auth/login").send({
@@ -236,6 +236,6 @@ describe("auth login", () => {
     });
 
     expect(response.status).toBe(200);
-    expect(response.body.membership.salonId).toBe("salon-1");
+    expect(response.body.membership.cafeId).toBe("cafe-1");
   });
 });

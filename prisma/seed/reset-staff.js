@@ -59,19 +59,19 @@ const branchGPS = {
 };
 
 async function main() {
-  console.log("Finding salon...");
-  const salon = await prisma.salon.findFirst({ where: { slug: "demo-salon" } });
-  if (!salon) { console.error("No salon found!"); process.exit(1); }
-  console.log(`Salon: ${salon.name} (${salon.id})`);
+  console.log("Finding cafe...");
+  const cafe = await prisma.cafe.findFirst({ where: { slug: "demo-cafe" } });
+  if (!cafe) { console.error("No cafe found!"); process.exit(1); }
+  console.log(`Cafe: ${cafe.name} (${cafe.id})`);
 
-  const ownerUserSalon = await prisma.userSalon.findFirst({
-    where: { salonId: salon.id, salonRole: "SALON_OWNER" }
+  const ownerUserSalon = await prisma.userCafe.findFirst({
+    where: { cafeId: cafe.id, cafeRole: "CAFE_OWNER" }
   });
   if (!ownerUserSalon) { console.error("No owner found!"); process.exit(1); }
   const ownerUserId = ownerUserSalon.userId;
 
   console.log("Setting GPS coordinates on branches...");
-  const branches = await prisma.branch.findMany({ where: { salonId: salon.id } });
+  const branches = await prisma.branch.findMany({ where: { cafeId: cafe.id } });
   for (const branch of branches) {
     const gps = Object.entries(branchGPS).find(([key]) => branch.name.includes(key.split(" ")[0]));
     if (gps) {
@@ -84,8 +84,8 @@ async function main() {
   }
 
   console.log("Deleting all non-owner staff...");
-  const nonOwnerUserSalons = await prisma.userSalon.findMany({
-    where: { salonId: salon.id, userId: { not: ownerUserId } },
+  const nonOwnerUserSalons = await prisma.userCafe.findMany({
+    where: { cafeId: cafe.id, userId: { not: ownerUserId } },
     select: { id: true }
   });
   const nonOwnerIds = nonOwnerUserSalons.map((us) => us.id);
@@ -93,14 +93,14 @@ async function main() {
 
   if (nonOwnerIds.length > 0) {
     const deleteOps = [
-      ["AppointmentServiceStaff", { userSalonId: { in: nonOwnerIds } }],
-      ["AttendanceRecord", { userSalonId: { in: nonOwnerIds } }],
-      ["LeaveRequest", { userSalonId: { in: nonOwnerIds } }],
-      ["PayrollItem", { userSalonId: { in: nonOwnerIds } }],
-      ["StaffSchedule", { userSalonId: { in: nonOwnerIds } }],
-      ["StaffBreak", { userSalonId: { in: nonOwnerIds } }],
-      ["StaffServiceAssignment", { userSalonId: { in: nonOwnerIds } }],
-      ["InvoiceItem", { userSalonId: { in: nonOwnerIds } }],
+      ["AppointmentServiceStaff", { userCafeId: { in: nonOwnerIds } }],
+      ["AttendanceRecord", { userCafeId: { in: nonOwnerIds } }],
+      ["LeaveRequest", { userCafeId: { in: nonOwnerIds } }],
+      ["PayrollItem", { userCafeId: { in: nonOwnerIds } }],
+      ["StaffSchedule", { userCafeId: { in: nonOwnerIds } }],
+      ["StaffBreak", { userCafeId: { in: nonOwnerIds } }],
+      ["StaffServiceAssignment", { userCafeId: { in: nonOwnerIds } }],
+      ["InvoiceItem", { userCafeId: { in: nonOwnerIds } }],
     ];
     for (const [modelName, where] of deleteOps) {
       try {
@@ -108,27 +108,27 @@ async function main() {
         if (result.count > 0) console.log(`  Deleted ${result.count} ${modelName} records`);
       } catch (e) { /* table might not exist */ }
     }
-    const deletedStaff = await prisma.userSalon.deleteMany({ where: { id: { in: nonOwnerIds } } });
-    console.log(`Deleted ${deletedStaff.count} UserSalon records`);
+    const deletedStaff = await prisma.userCafe.deleteMany({ where: { id: { in: nonOwnerIds } } });
+    console.log(`Deleted ${deletedStaff.count} UserCafe records`);
   }
 
   console.log("Deleting orphaned staff users...");
-  const allRemainingUserSalons = await prisma.userSalon.findMany({ select: { userId: true } });
+  const allRemainingUserSalons = await prisma.userCafe.findMany({ select: { userId: true } });
   const keptUserIds = new Set(allRemainingUserSalons.map((us) => us.userId));
   const superAdmins = await prisma.user.findMany({ where: { systemRole: "SUPER_ADMIN" }, select: { id: true } });
   superAdmins.forEach((sa) => keptUserIds.add(sa.id));
   keptUserIds.add(ownerUserId);
 
   const orphanedUsers = await prisma.user.findMany({
-    where: { id: { notIn: [...keptUserIds] }, systemRole: "SALON_USER", isDemoAccount: false }
+    where: { id: { notIn: [...keptUserIds] }, systemRole: "CAFE_USER", isDemoAccount: false }
   });
   if (orphanedUsers.length > 0) {
     await prisma.user.deleteMany({ where: { id: { in: orphanedUsers.map((u) => u.id) } } });
     console.log(`Deleted ${orphanedUsers.length} orphaned User records`);
   }
 
-  console.log("Deleting all custom roles for salon...");
-  const deletedRoles = await prisma.customRole.deleteMany({ where: { salonId: salon.id } });
+  console.log("Deleting all custom roles for cafe...");
+  const deletedRoles = await prisma.customRole.deleteMany({ where: { cafeId: cafe.id } });
   console.log(`Deleted ${deletedRoles.count} CustomRole records`);
 
   console.log("Creating new custom roles...");
@@ -143,7 +143,7 @@ async function main() {
   const createdRoles = {};
   for (const r of roles) {
     const role = await prisma.customRole.create({
-      data: { salonId: salon.id, name: r.name, description: r.desc, permissions: r.perms }
+      data: { cafeId: cafe.id, name: r.name, description: r.desc, permissions: r.perms }
     });
     createdRoles[r.name] = role;
     console.log(`  Created role: ${r.name}`);
@@ -156,14 +156,14 @@ async function main() {
   const joharBranch = branches.find((b) => b.name.includes("Johar")) || branches[3];
 
   const staffList = [
-    { name: "Rahul Sharma", email: "rahul.sharma@skillify.local", phone: "+919876543201", salonRole: "STAFF", customRoleId: createdRoles["Senior Stylist"].id, branchId: mainBranch.id, designation: "Senior Stylist", perms: staffPermissions },
-    { name: "Priya Kapoor", email: "priya.kapoor@skillify.local", phone: "+919876543202", salonRole: "RECEPTIONIST", customRoleId: createdRoles["Receptionist Manager"].id, branchId: mainBranch.id, designation: "Receptionist Manager", perms: receptionistPermissions },
-    { name: "Amit Verma", email: "amit.verma@skillify.local", phone: "+919876543203", salonRole: "MANAGER", customRoleId: null, branchId: mainBranch.id, designation: "Salon Manager", perms: managerPermissions },
-    { name: "Sneha Iyer", email: "sneha.iyer@skillify.local", phone: "+919876543204", salonRole: "STAFF", customRoleId: createdRoles["Skin Care Specialist"].id, branchId: dhaBranch.id, designation: "Skin Care Specialist", perms: staffPermissions },
-    { name: "Vikram Rajput", email: "vikram.rajput@skillify.local", phone: "+919876543205", salonRole: "STAFF", customRoleId: createdRoles["Senior Stylist"].id, branchId: gulbergBranch.id, designation: "Senior Barber", perms: staffPermissions },
-    { name: "Neha Joshi", email: "neha.joshi@skillify.local", phone: "+919876543206", salonRole: "STAFF", customRoleId: createdRoles["Makeup Artist"].id, branchId: joharBranch.id, designation: "Makeup Artist", perms: staffPermissions },
-    { name: "Arjun Nair", email: "arjun.nair@skillify.local", phone: "+919876543207", salonRole: "STAFF", customRoleId: createdRoles["Junior Stylist"].id, branchId: dhaBranch.id, designation: "Junior Stylist", perms: staffPermissions },
-    { name: "Kavita Deshmukh", email: "kavita.deshmukh@skillify.local", phone: "+919876543208", salonRole: "STAFF", customRoleId: createdRoles["Skin Care Specialist"].id, branchId: joharBranch.id, designation: "Skin Care Specialist", perms: staffPermissions }
+    { name: "Rahul Sharma", email: "rahul.sharma@skillify.local", phone: "+919876543201", cafeRole: "STAFF", customRoleId: createdRoles["Senior Stylist"].id, branchId: mainBranch.id, designation: "Senior Stylist", perms: staffPermissions },
+    { name: "Priya Kapoor", email: "priya.kapoor@skillify.local", phone: "+919876543202", cafeRole: "RECEPTIONIST", customRoleId: createdRoles["Receptionist Manager"].id, branchId: mainBranch.id, designation: "Receptionist Manager", perms: receptionistPermissions },
+    { name: "Amit Verma", email: "amit.verma@skillify.local", phone: "+919876543203", cafeRole: "MANAGER", customRoleId: null, branchId: mainBranch.id, designation: "Cafe Manager", perms: managerPermissions },
+    { name: "Sneha Iyer", email: "sneha.iyer@skillify.local", phone: "+919876543204", cafeRole: "STAFF", customRoleId: createdRoles["Skin Care Specialist"].id, branchId: dhaBranch.id, designation: "Skin Care Specialist", perms: staffPermissions },
+    { name: "Vikram Rajput", email: "vikram.rajput@skillify.local", phone: "+919876543205", cafeRole: "STAFF", customRoleId: createdRoles["Senior Stylist"].id, branchId: gulbergBranch.id, designation: "Senior Barber", perms: staffPermissions },
+    { name: "Neha Joshi", email: "neha.joshi@skillify.local", phone: "+919876543206", cafeRole: "STAFF", customRoleId: createdRoles["Makeup Artist"].id, branchId: joharBranch.id, designation: "Makeup Artist", perms: staffPermissions },
+    { name: "Arjun Nair", email: "arjun.nair@skillify.local", phone: "+919876543207", cafeRole: "STAFF", customRoleId: createdRoles["Junior Stylist"].id, branchId: dhaBranch.id, designation: "Junior Stylist", perms: staffPermissions },
+    { name: "Kavita Deshmukh", email: "kavita.deshmukh@skillify.local", phone: "+919876543208", cafeRole: "STAFF", customRoleId: createdRoles["Skin Care Specialist"].id, branchId: joharBranch.id, designation: "Skin Care Specialist", perms: staffPermissions }
   ];
 
   const passwordHash = await bcrypt.hash("Staff@123", 10);
@@ -172,14 +172,14 @@ async function main() {
   for (const s of staffList) {
     try {
       const user = await prisma.user.create({
-        data: { email: s.email, name: s.name, systemRole: "SALON_USER", passwordHash }
+        data: { email: s.email, name: s.name, systemRole: "CAFE_USER", passwordHash }
       });
 
-      await prisma.userSalon.create({
+      await prisma.userCafe.create({
         data: {
           userId: user.id,
-          salonId: salon.id,
-          salonRole: s.salonRole,
+          cafeId: cafe.id,
+          cafeRole: s.cafeRole,
           branchId: s.branchId,
           customRoleId: s.customRoleId,
           phone: s.phone,
@@ -191,7 +191,7 @@ async function main() {
         }
       });
       createdCount++;
-      console.log(`  Created: ${s.name} (${s.salonRole} - ${s.designation}) [attendance: ON]`);
+      console.log(`  Created: ${s.name} (${s.cafeRole} - ${s.designation}) [attendance: ON]`);
     } catch (err) {
       console.error(`  Failed to create ${s.name}: ${err.message}`);
     }
@@ -204,7 +204,7 @@ async function main() {
   console.log(`Branches GPS: Updated`);
   console.log("\nLogin credentials (all staff): password = Staff@123");
   for (const s of staffList) {
-    console.log(`  ${s.name} - ${s.email} - ${s.salonRole} (${s.designation})`);
+    console.log(`  ${s.name} - ${s.email} - ${s.cafeRole} (${s.designation})`);
   }
 }
 

@@ -1,10 +1,10 @@
 import { prisma } from "../../../lib/prisma.js";
 import { buildCsv, normalizeBranchId } from "../../../lib/phase2.js";
-import { requireFeatureEnabled, requireSalonPermission } from "../../../middlewares/rbac.js";
+import { requireFeatureEnabled, requireCafePermission } from "../../../middlewares/rbac.js";
 import { buildAppointmentScope } from "./shared.js";
 
 export const registerOwnerReportRoutes = (ownerRouter) => {
-  ownerRouter.get("/reports/appointments", requireFeatureEnabled("reports"), requireSalonPermission("reports", "view"), async (req, res) => {
+  ownerRouter.get("/reports/appointments", requireFeatureEnabled("reports"), requireCafePermission("reports", "view"), async (req, res) => {
     const branchId = normalizeBranchId(req.query.branchId);
     res.json(await prisma.appointment.findMany({
       where: buildAppointmentScope(req, branchId),
@@ -13,18 +13,18 @@ export const registerOwnerReportRoutes = (ownerRouter) => {
     }));
   });
 
-  ownerRouter.get("/reports/stock", requireFeatureEnabled("reports"), requireSalonPermission("reports", "view"), async (req, res) => {
+  ownerRouter.get("/reports/stock", requireFeatureEnabled("reports"), requireCafePermission("reports", "view"), async (req, res) => {
     const branchId = normalizeBranchId(req.query.branchId);
     res.json(await prisma.stockMovement.findMany({
-      where: { salonId: req.salonId, ...(branchId ? { branchId } : {}) },
+      where: { cafeId: req.cafeId, ...(branchId ? { branchId } : {}) },
       include: { product: true },
       orderBy: { createdAt: "desc" }
     }));
   });
 
-  ownerRouter.get("/reports/stock/export.csv", requireFeatureEnabled("reports"), requireSalonPermission("reports", "view"), async (req, res) => {
+  ownerRouter.get("/reports/stock/export.csv", requireFeatureEnabled("reports"), requireCafePermission("reports", "view"), async (req, res) => {
     const rows = await prisma.stockMovement.findMany({
-      where: { salonId: req.salonId },
+      where: { cafeId: req.cafeId },
       include: { product: true },
       orderBy: { createdAt: "desc" }
     });

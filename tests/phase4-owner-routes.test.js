@@ -40,8 +40,8 @@ const buildApp = (overrides = {}) => {
     req.user = {
       userId: "owner-1",
       name: "Owner",
-      systemRole: "SALON_USER",
-      salonId: "salon-1",
+      systemRole: "CAFE_USER",
+      cafeId: "cafe-1",
       membershipId: "membership-1",
       featureFlags: {
         couponsGiftCards: true,
@@ -57,7 +57,7 @@ const buildApp = (overrides = {}) => {
       },
       ...overrides
     };
-    req.salonId = req.user.salonId;
+    req.cafeId = req.user.cafeId;
     next();
   });
   const router = express.Router();
@@ -99,7 +99,7 @@ describe("phase4 owner routes", () => {
   it("returns an explicit valid flag when validating a coupon", async () => {
     prismaMock.coupon.findFirst.mockResolvedValue({
       id: "coupon-1",
-      salonId: "salon-1",
+      cafeId: "cafe-1",
       code: "SAVE10",
       isArchived: false,
       discountType: "PERCENT",
@@ -130,7 +130,7 @@ describe("phase4 owner routes", () => {
   it("returns the updated gift card in redeem responses", async () => {
     prismaMock.giftCard.findFirst.mockResolvedValue({
       id: "gift-1",
-      salonId: "salon-1",
+      cafeId: "cafe-1",
       isActive: true,
       balanceAmount: 1000,
       expiresAt: null
@@ -164,7 +164,7 @@ describe("phase4 owner routes", () => {
     expect(response.status).toBe(200);
     expect(prismaMock.auditLog.findMany).toHaveBeenCalledWith(expect.objectContaining({
       where: expect.objectContaining({
-        salonId: "salon-1",
+        cafeId: "cafe-1",
         module: "SETTINGS",
         action: "SETTINGS_UPDATED",
         OR: expect.arrayContaining([
@@ -183,14 +183,14 @@ describe("phase4 owner routes", () => {
     expect(response.status).toBe(200);
     expect(prismaMock.notification.findMany).toHaveBeenCalledWith(expect.objectContaining({
       where: expect.objectContaining({
-        salonId: "salon-1",
+        cafeId: "cafe-1",
         type: "TEST",
         isRead: false,
         AND: expect.arrayContaining([
           expect.objectContaining({
             OR: expect.arrayContaining([
-              expect.objectContaining({ userSalonId: null }),
-              expect.objectContaining({ userSalonId: "membership-1" })
+              expect.objectContaining({ userCafeId: null }),
+              expect.objectContaining({ userCafeId: "membership-1" })
             ])
           }),
           expect.objectContaining({
@@ -207,8 +207,8 @@ describe("phase4 owner routes", () => {
   it("marks a single owner notification as read", async () => {
     prismaMock.notification.findFirst.mockResolvedValue({
       id: "note-1",
-      salonId: "salon-1",
-      userSalonId: "membership-1",
+      cafeId: "cafe-1",
+      userCafeId: "membership-1",
       isRead: false
     });
     prismaMock.notification.update.mockResolvedValue({

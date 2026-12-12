@@ -23,14 +23,14 @@ publicRouter.get("/settings", asyncHandler(async (req, res) => {
       privacyUrl: "/privacy",
       demoBookingUrl: "",
       blogTitle: "Skillify Operations Workspace",
-      blogIntro: "Manage services, appointments, billing, customers, and team workflows from one focused salon portal."
+      blogIntro: "Manage services, appointments, billing, customers, and team workflows from one focused cafe portal."
     },
     
   );
 }));
 
-publicRouter.get("/salon/:slug", asyncHandler(async (req, res) => {
-  const salon = await prisma.salon.findUnique({ 
+publicRouter.get("/cafe/:slug", asyncHandler(async (req, res) => {
+  const cafe = await prisma.cafe.findUnique({ 
     where: { slug: req.params.slug },
     include: {
       catalogSettings: true,
@@ -38,36 +38,36 @@ publicRouter.get("/salon/:slug", asyncHandler(async (req, res) => {
       settings: { where: { branchId: null }, take: 1 }
     }
   });
-  if (!salon) return res.status(404).json({ message: "Salon not found" });
-  const catalogSettings = salon.catalogSettings.find((item) => item.branchId === null) || salon.catalogSettings[0] || null;
-  if (catalogSettings?.catalogEnabled === false) return res.status(403).json({ message: "Public catalog is disabled for this salon" });
+  if (!cafe) return res.status(404).json({ message: "Cafe not found" });
+  const catalogSettings = cafe.catalogSettings.find((item) => item.branchId === null) || cafe.catalogSettings[0] || null;
+  if (catalogSettings?.catalogEnabled === false) return res.status(403).json({ message: "Public catalog is disabled for this cafe" });
 
-  const ecommerceSettings = salon.ecommerceSettings[0] || null;
-  const salonSettings = salon.settings[0] || null;
-  const genericSettings = typeof salonSettings?.advancedSettings === "object"
-    ? salonSettings.advancedSettings?.genericSettings || {}
+  const ecommerceSettings = cafe.ecommerceSettings[0] || null;
+  const cafeSettings = cafe.settings[0] || null;
+  const genericSettings = typeof cafeSettings?.advancedSettings === "object"
+    ? cafeSettings.advancedSettings?.genericSettings || {}
     : {};
-  const legalContent = typeof salonSettings?.advancedSettings === "object"
-    ? salonSettings.advancedSettings?.legalContent || {}
+  const legalContent = typeof cafeSettings?.advancedSettings === "object"
+    ? cafeSettings.advancedSettings?.legalContent || {}
     : {};
-  const uiSettings = typeof salonSettings?.advancedSettings === "object"
-    ? salonSettings.advancedSettings?.uiSettings || {}
+  const uiSettings = typeof cafeSettings?.advancedSettings === "object"
+    ? cafeSettings.advancedSettings?.uiSettings || {}
     : {};
-  const footerContent = typeof salonSettings?.advancedSettings === "object"
-    ? salonSettings.advancedSettings?.footerContent || {}
+  const footerContent = typeof cafeSettings?.advancedSettings === "object"
+    ? cafeSettings.advancedSettings?.footerContent || {}
     : {};
-  const websiteConfig = typeof salon.featureFlags === "object" && salon.featureFlags?.websiteConfig && typeof salon.featureFlags.websiteConfig === "object"
-    ? salon.featureFlags.websiteConfig
+  const websiteConfig = typeof cafe.featureFlags === "object" && cafe.featureFlags?.websiteConfig && typeof cafe.featureFlags.websiteConfig === "object"
+    ? cafe.featureFlags.websiteConfig
     : {};
   const showServices = catalogSettings?.showServices !== false;
   const showProducts = catalogSettings?.showProducts !== false && ecommerceSettings?.storeEnabled === true;
 
   const [services, products] = await Promise.all([
-    showServices ? prisma.service.findMany({ where: { salonId: salon.id, isActive: true, isPublicVisible: true } }) : [],
-    showProducts ? prisma.product.findMany({ where: { salonId: salon.id, isActive: true, isOnlineVisible: true }, include: { category: true, branch: true } }) : []
+    showServices ? prisma.service.findMany({ where: { cafeId: cafe.id, isActive: true, isPublicVisible: true } }) : [],
+    showProducts ? prisma.product.findMany({ where: { cafeId: cafe.id, isActive: true, isOnlineVisible: true }, include: { category: true, branch: true } }) : []
   ]);
   res.json({
-    salon: { ...salon, settings: undefined, catalogSettings: undefined, ecommerceSettings: undefined },
+    cafe: { ...cafe, settings: undefined, catalogSettings: undefined, ecommerceSettings: undefined },
     services,
     products,
     websiteConfig: {
@@ -95,22 +95,22 @@ registerPublicPhase3Routes(publicRouter);
 
 publicRouter.get("/legal", asyncHandler(async (req, res) => {
   try {
-    // Try to find the salon by slug first, then fallback to first salon
+    // Try to find the cafe by slug first, then fallback to first cafe
     const slug = req.query.slug ? String(req.query.slug) : null;
-    let salonSettings = null;
+    let cafeSettings = null;
 
     if (slug) {
-      const salon = await prisma.salon.findUnique({ where: { slug }, include: { settings: { where: { branchId: null }, take: 1 } } });
-      salonSettings = salon?.settings?.[0] || null;
+      const cafe = await prisma.cafe.findUnique({ where: { slug }, include: { settings: { where: { branchId: null }, take: 1 } } });
+      cafeSettings = cafe?.settings?.[0] || null;
     }
 
-    if (!salonSettings) {
-      const firstSetting = await prisma.salonSetting.findFirst({ where: { branchId: null }, orderBy: { createdAt: "asc" } });
-      salonSettings = firstSetting;
+    if (!cafeSettings) {
+      const firstSetting = await prisma.cafeSetting.findFirst({ where: { branchId: null }, orderBy: { createdAt: "asc" } });
+      cafeSettings = firstSetting;
     }
 
-    const legalContent = typeof salonSettings?.advancedSettings === "object"
-      ? salonSettings.advancedSettings?.legalContent || {}
+    const legalContent = typeof cafeSettings?.advancedSettings === "object"
+      ? cafeSettings.advancedSettings?.legalContent || {}
       : {};
 
     const globalSettings = await prisma.globalSetting.findFirst();
