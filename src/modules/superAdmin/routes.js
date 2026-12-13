@@ -683,7 +683,7 @@ superAdminRouter.get("/audit-logs", asyncHandler(async (req, res) => {
   const logs = [
     ...cafes.map((cafe) => ({
       id: `cafe-${cafe.id}`,
-      type: "SALON_CREATED",
+      type: "CAFE_CREATED",
       action: `Cafe ${cafe.name} created`,
       meta: { cafeId: cafe.id, status: cafe.status },
       createdAt: cafe.createdAt
