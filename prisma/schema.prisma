@@ -269,7 +269,6 @@ model User {
   purchaseOrdersCreated    PurchaseOrder[]      @relation("PurchaseOrderCreatedBy")
   purchaseTransfersCreated StockTransfer[]      @relation("StockTransferCreatedBy")
   customerProfile          Customer?
-  cmsBlogs                 CmsBlog[]
 }
 
 model Cafe {
@@ -2379,7 +2378,7 @@ model CmsCategory {
   updatedAt    DateTime      @updatedAt
   menuItems    CmsMenuItem[]
 
-  @@map("cms_categories")
+  @@map("categories")
 }
 
 model CmsMenuItem {
@@ -2400,7 +2399,7 @@ model CmsMenuItem {
   updatedAt    DateTime    @updatedAt
 
   @@index([categoryId])
-  @@map("cms_menu_items")
+  @@map("menu_items")
 }
 
 model CmsCentre {
@@ -2443,7 +2442,7 @@ model CmsCentre {
 
   @@index([city])
   @@index([cafeId])
-  @@map("cms_centres")
+  @@map("centres")
 }
 
 model CmsReview {
@@ -2468,7 +2467,7 @@ model CmsReview {
   updatedAt         DateTime   @updatedAt
 
   @@index([relatedCentreId])
-  @@map("cms_reviews")
+  @@map("reviews")
 }
 
 model CmsBlog {
@@ -2479,7 +2478,6 @@ model CmsBlog {
   category          String   @default("Tea Culture")
   excerpt           String?
   authorId          String?
-  authorUser        User?    @relation(fields: [authorId], references: [id], onDelete: SetNull)
   author            String?
   authorDesignation String?
   authorAvatar      String?
@@ -2494,7 +2492,7 @@ model CmsBlog {
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
 
-  @@map("cms_blogs")
+  @@map("blogs")
 }
 
 model CmsOffer {
@@ -2516,7 +2514,7 @@ model CmsOffer {
   createdAt           DateTime @default(now())
   updatedAt           DateTime @updatedAt
 
-  @@map("cms_offers")
+  @@map("offers")
 }
 
 model FranchiseEnquiry {
@@ -2546,7 +2544,7 @@ model CmsNotification {
   link      String?
   createdAt DateTime @default(now())
 
-  @@map("cms_notifications")
+  @@map("notifications")
 }
 
 model CmsSiteSetting {
@@ -2554,7 +2552,7 @@ model CmsSiteSetting {
   value     Json
   updatedAt DateTime @updatedAt
 
-  @@map("cms_site_settings")
+  @@map("site_settings")
 }
 
 model FranchiseOpportunity {
