@@ -1,7 +1,8 @@
 import { Router } from "express";
 import bcrypt from "bcryptjs";
 import { prisma } from "../../lib/prisma.js";
-import { requireAuth, requireSystemRole } from "../../middlewares/rbac.js";
+import { requireAuth } from "../../middlewares/rbac.js";
+import { hasAdminPermission } from "../teamax/helpers.js";
 import { validate, schemas } from "../../middlewares/validate.js";
 import { defaultOwnerPermissions } from "../../lib/permissions.js";
 import { approveDemoLead, resendDemoInvite } from "../../lib/demoInvites.js";
@@ -11,7 +12,52 @@ import { asyncHandler } from "../../lib/async-handler.js";
 import { createAuditLog } from "../../lib/phase4.js";
 
 export const superAdminRouter = Router();
-superAdminRouter.use(requireAuth, requireSystemRole("SUPER_ADMIN"));
+
+const resolveSuperAdminPermission = (method, path) => {
+  if (path.startsWith("/dashboard")) return ["dashboard", "view"];
+  if (path.startsWith("/cafes")) {
+    if (method === "GET") return ["cafes", "view"];
+    if (path.includes("/status") || path.includes("/archive")) return ["cafes", "status"];
+    if (path.includes("/features")) return ["cafes", "features"];
+    if (method === "POST") return ["cafes", "create"];
+    return ["cafes", "edit"];
+  }
+  if (path.startsWith("/plans")) {
+    if (method === "GET") return ["plans", "view"];
+    if (method === "POST") return ["plans", "create"];
+    return ["plans", "edit"];
+  }
+  if (path.startsWith("/subscriptions")) {
+    return method === "GET" ? ["plans", "view"] : ["plans", "assign"];
+  }
+  if (path.startsWith("/demo-leads")) {
+    if (method === "GET") return ["enquiries", "view"];
+    if (path.includes("/approve")) return ["enquiries", "convert"];
+    return ["enquiries", "edit"];
+  }
+  if (path.startsWith("/support-tickets")) {
+    if (method === "GET") return ["support", "view"];
+    if (path.includes("/messages")) return ["support", "reply"];
+    return ["support", "status"];
+  }
+  if (path.startsWith("/settings")) {
+    return method === "GET" ? ["platformSettings", "view"] : ["platformSettings", "edit"];
+  }
+  if (path.startsWith("/audit-logs")) {
+    return ["platformSettings", "viewLogs"];
+  }
+  return ["platformSettings", "edit"];
+};
+
+superAdminRouter.use(requireAuth, (req, res, next) => {
+  if (req.user?.systemRole === "SUPER_ADMIN") return next();
+  if (!req.user?.adminRole) {
+    return res.status(403).json({ message: "Forbidden" });
+  }
+  const [moduleKey, action] = resolveSuperAdminPermission(req.method, req.path);
+  if (hasAdminPermission(req.user, moduleKey, action)) return next();
+  return res.status(403).json({ message: `Forbidden: missing permission '${moduleKey}.${action}'` });
+});
 
 const toAmount = (value) => Number(value || 0);
 const toDate = (value) => (value ? new Date(value) : null);

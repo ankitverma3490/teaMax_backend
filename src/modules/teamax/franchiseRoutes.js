@@ -7,15 +7,13 @@ import { defaultOwnerPermissions } from "../../lib/permissions.js";
 import {
   deleteCloudinaryImage,
   isCloudinaryConfigured,
+  normalizeAdminPermissions,
+  requireAdminPermission,
   requireCmsAuth,
-  requireCmsRoles,
   sendSuccess,
   slugify,
   uploadBufferToCloudinary
 } from "./helpers.js";
-
-const ADMIN_ROLES = ["SUPER_ADMIN", "ADMIN", "MANAGER"];
-const ALL_CMS_ROLES = ["SUPER_ADMIN", "ADMIN", "MANAGER", "STAFF"];
 
 const memoryUpload = multer({
   storage: multer.memoryStorage(),
@@ -52,7 +50,7 @@ franchiseEnquiriesRouter.post("/franchise", async (req, res) => {
   return sendSuccess(res, enquiry, "Franchise enquiry submitted", 201);
 });
 
-franchiseEnquiriesRouter.get("/", requireCmsRoles(...ADMIN_ROLES), async (req, res) => {
+franchiseEnquiriesRouter.get("/", requireAdminPermission("enquiries", "view"), async (req, res) => {
   const { status, search } = req.query;
   const where = {};
   if (status) where.status = String(status);
@@ -72,7 +70,7 @@ franchiseEnquiriesRouter.get("/", requireCmsRoles(...ADMIN_ROLES), async (req, r
   return sendSuccess(res, rows);
 });
 
-franchiseEnquiriesRouter.get("/:id", requireCmsRoles(...ADMIN_ROLES), async (req, res) => {
+franchiseEnquiriesRouter.get("/:id", requireAdminPermission("enquiries", "view"), async (req, res) => {
   const row = await prisma.franchiseEnquiry.findUnique({
     where: { id: req.params.id },
     include: { convertedCafe: { select: { id: true, name: true, slug: true, status: true } } }
@@ -81,7 +79,7 @@ franchiseEnquiriesRouter.get("/:id", requireCmsRoles(...ADMIN_ROLES), async (req
   return sendSuccess(res, row);
 });
 
-franchiseEnquiriesRouter.patch("/:id/status", requireCmsRoles(...ADMIN_ROLES), async (req, res) => {
+franchiseEnquiriesRouter.patch("/:id/status", requireAdminPermission("enquiries", "edit"), async (req, res) => {
   const { status, notes } = req.body || {};
   const data = {};
   if (status !== undefined) data.status = String(status);
@@ -90,7 +88,7 @@ franchiseEnquiriesRouter.patch("/:id/status", requireCmsRoles(...ADMIN_ROLES), a
   return sendSuccess(res, updated, "Enquiry status updated");
 });
 
-franchiseEnquiriesRouter.post("/:id/convert-to-cafe", requireCmsRoles("SUPER_ADMIN", "ADMIN"), async (req, res) => {
+franchiseEnquiriesRouter.post("/:id/convert-to-cafe", requireAdminPermission("enquiries", "convert"), async (req, res) => {
   const enquiry = await prisma.franchiseEnquiry.findUnique({ where: { id: req.params.id } });
   if (!enquiry) return res.status(404).json({ success: false, message: "Enquiry not found" });
   if (enquiry.convertedCafeId) {
@@ -175,7 +173,7 @@ franchiseEnquiriesRouter.post("/:id/convert-to-cafe", requireCmsRoles("SUPER_ADM
   return sendSuccess(res, result, "Franchise enquiry converted to Cafe POS tenant", 201);
 });
 
-franchiseEnquiriesRouter.delete("/:id", requireCmsRoles(...ADMIN_ROLES), async (req, res) => {
+franchiseEnquiriesRouter.delete("/:id", requireAdminPermission("enquiries", "delete"), async (req, res) => {
   await prisma.franchiseEnquiry.delete({ where: { id: req.params.id } });
   return sendSuccess(res, { id: req.params.id }, "Enquiry deleted");
 });
@@ -270,7 +268,7 @@ const pickOpportunityData = (body = {}, isCreate = false) => {
   return data;
 };
 
-franchiseOpportunitiesRouter.post("/", requireCmsRoles(...ADMIN_ROLES), async (req, res) => {
+franchiseOpportunitiesRouter.post("/", requireAdminPermission("franchise", "create"), async (req, res) => {
   const body = req.body || {};
   if (!body.franchiseName?.trim() || !body.city?.trim() || !body.state?.trim()) {
     return res.status(400).json({ success: false, message: "franchiseName, city, and state are required" });
@@ -279,7 +277,7 @@ franchiseOpportunitiesRouter.post("/", requireCmsRoles(...ADMIN_ROLES), async (r
   return sendSuccess(res, created, "Franchise opportunity created", 201);
 });
 
-franchiseOpportunitiesRouter.put("/:id", requireCmsRoles(...ALL_CMS_ROLES), async (req, res) => {
+franchiseOpportunitiesRouter.put("/:id", requireAdminPermission("franchise", "edit"), async (req, res) => {
   const updated = await prisma.franchiseOpportunity.update({
     where: { id: req.params.id },
     data: pickOpportunityData(req.body || {}, false)
@@ -287,7 +285,7 @@ franchiseOpportunitiesRouter.put("/:id", requireCmsRoles(...ALL_CMS_ROLES), asyn
   return sendSuccess(res, updated, "Franchise opportunity updated");
 });
 
-franchiseOpportunitiesRouter.patch("/:id/status", requireCmsRoles(...ALL_CMS_ROLES), async (req, res) => {
+franchiseOpportunitiesRouter.patch("/:id/status", requireAdminPermission("franchise", "status"), async (req, res) => {
   const updated = await prisma.franchiseOpportunity.update({
     where: { id: req.params.id },
     data: { status: String(req.body?.status || "active") }
@@ -314,7 +312,7 @@ franchiseOpportunitiesRouter.post("/:id/inquiries", async (req, res) => {
   return sendSuccess(res, { inquiry: newInquiry, opportunity: updated }, "Inquiry submitted", 201);
 });
 
-franchiseOpportunitiesRouter.patch("/:id/inquiries/:inquiryId/status", requireCmsRoles(...ALL_CMS_ROLES), async (req, res) => {
+franchiseOpportunitiesRouter.patch("/:id/inquiries/:inquiryId/status", requireAdminPermission("franchise", "manageInquiries"), async (req, res) => {
   const opp = await prisma.franchiseOpportunity.findUnique({ where: { id: req.params.id } });
   if (!opp) return res.status(404).json({ success: false, message: "Franchise opportunity not found" });
   const existing = Array.isArray(opp.inquiries) ? opp.inquiries : [];
@@ -328,7 +326,7 @@ franchiseOpportunitiesRouter.patch("/:id/inquiries/:inquiryId/status", requireCm
   return sendSuccess(res, updated, "Inquiry status updated");
 });
 
-franchiseOpportunitiesRouter.delete("/:id", requireCmsRoles(...ADMIN_ROLES), async (req, res) => {
+franchiseOpportunitiesRouter.delete("/:id", requireAdminPermission("franchise", "delete"), async (req, res) => {
   await prisma.franchiseOpportunity.delete({ where: { id: req.params.id } });
   return sendSuccess(res, { id: req.params.id }, "Franchise opportunity deleted");
 });
@@ -346,13 +344,13 @@ const formatTeamUser = (u) => ({
   avatar: u.avatar || "",
   department: u.department || "",
   designation: u.designation || "",
-  permissions: u.adminPermissions || [],
+  permissions: normalizeAdminPermissions(u.adminPermissions, u.adminRole || (u.systemRole === "SUPER_ADMIN" ? "SUPER_ADMIN" : "STAFF")),
   status: u.isActive ? "active" : "inactive",
   createdAt: u.createdAt,
   updatedAt: u.updatedAt
 });
 
-cmsTeamRouter.get("/", requireCmsRoles(...ADMIN_ROLES), async (_req, res) => {
+cmsTeamRouter.get("/", requireAdminPermission("team", "view"), async (_req, res) => {
   const users = await prisma.user.findMany({
     where: { OR: [{ systemRole: "SUPER_ADMIN" }, { adminRole: { not: null } }] },
     orderBy: { createdAt: "desc" }
@@ -360,18 +358,19 @@ cmsTeamRouter.get("/", requireCmsRoles(...ADMIN_ROLES), async (_req, res) => {
   return sendSuccess(res, users.map(formatTeamUser));
 });
 
-cmsTeamRouter.get("/:id", requireCmsRoles(...ADMIN_ROLES), async (req, res) => {
+cmsTeamRouter.get("/:id", requireAdminPermission("team", "view"), async (req, res) => {
   const user = await prisma.user.findUnique({ where: { id: req.params.id } });
   if (!user) return res.status(404).json({ success: false, message: "Team member not found" });
   return sendSuccess(res, formatTeamUser(user));
 });
 
-cmsTeamRouter.post("/", requireCmsRoles(...ADMIN_ROLES), async (req, res) => {
+cmsTeamRouter.post("/", requireAdminPermission("team", "create"), async (req, res) => {
   const { name, email, password, role, phone, avatar, department, designation, permissions, status } = req.body || {};
   if (!name?.trim() || !email?.trim()) {
     return res.status(400).json({ success: false, message: "name and email are required" });
   }
   const normalizedRole = String(role || "STAFF").toUpperCase();
+  const normalizedPermissions = normalizeAdminPermissions(permissions, normalizedRole);
   const passwordHash = await bcrypt.hash(String(password || "TeaMax@123"), 10);
   const created = await prisma.user.create({
     data: {
@@ -384,14 +383,14 @@ cmsTeamRouter.post("/", requireCmsRoles(...ADMIN_ROLES), async (req, res) => {
       avatar: avatar || null,
       department: department || null,
       designation: designation || null,
-      adminPermissions: Array.isArray(permissions) ? permissions : [],
+      adminPermissions: normalizedPermissions,
       isActive: status !== "inactive"
     }
   });
   return sendSuccess(res, formatTeamUser(created), "Team member created", 201);
 });
 
-cmsTeamRouter.put("/:id", requireCmsRoles(...ADMIN_ROLES), async (req, res) => {
+cmsTeamRouter.put("/:id", requireAdminPermission("team", "edit"), async (req, res) => {
   const { name, email, password, role, phone, avatar, department, designation, permissions, status } = req.body || {};
   const data = {};
   if (name !== undefined) data.name = String(name).trim();
@@ -406,19 +405,19 @@ cmsTeamRouter.put("/:id", requireCmsRoles(...ADMIN_ROLES), async (req, res) => {
   if (avatar !== undefined) data.avatar = avatar || null;
   if (department !== undefined) data.department = department || null;
   if (designation !== undefined) data.designation = designation || null;
-  if (permissions !== undefined) data.adminPermissions = permissions;
+  if (permissions !== undefined) data.adminPermissions = normalizeAdminPermissions(permissions, role || "STAFF");
   if (status !== undefined) data.isActive = status !== "inactive";
   const updated = await prisma.user.update({ where: { id: req.params.id }, data });
   return sendSuccess(res, formatTeamUser(updated), "Team member updated");
 });
 
-cmsTeamRouter.patch("/:id/status", requireCmsRoles(...ADMIN_ROLES), async (req, res) => {
+cmsTeamRouter.patch("/:id/status", requireAdminPermission("team", "edit"), async (req, res) => {
   const isActive = req.body?.status !== "inactive";
   const updated = await prisma.user.update({ where: { id: req.params.id }, data: { isActive } });
   return sendSuccess(res, formatTeamUser(updated), "Status updated");
 });
 
-cmsTeamRouter.delete("/:id", requireCmsRoles("SUPER_ADMIN", "ADMIN"), async (req, res) => {
+cmsTeamRouter.delete("/:id", requireAdminPermission("team", "delete"), async (req, res) => {
   await prisma.user.delete({ where: { id: req.params.id } });
   return sendSuccess(res, { id: req.params.id }, "Team member deleted");
 });
@@ -427,7 +426,7 @@ cmsTeamRouter.delete("/:id", requireCmsRoles("SUPER_ADMIN", "ADMIN"), async (req
 export const cmsDashboardRouter = Router();
 patchRouterForAsync(cmsDashboardRouter);
 
-cmsDashboardRouter.get("/stats", requireCmsRoles(...ADMIN_ROLES), async (_req, res) => {
+cmsDashboardRouter.get("/stats", requireAdminPermission("dashboard", "view"), async (_req, res) => {
   const [
     categories, menuItems, centres, reviews, blogs, offers, enquiries, opportunities,
     totalCafes, activeCafes, trialCafes, supportTickets
@@ -452,7 +451,7 @@ cmsDashboardRouter.get("/stats", requireCmsRoles(...ADMIN_ROLES), async (_req, r
   });
 });
 
-cmsDashboardRouter.get("/activity", requireCmsRoles(...ADMIN_ROLES), async (_req, res) => {
+cmsDashboardRouter.get("/activity", requireAdminPermission("dashboard", "view"), async (_req, res) => {
   const [notifications, recentCafes, recentEnquiries] = await Promise.all([
     prisma.cmsNotification.findMany({ orderBy: { createdAt: "desc" }, take: 15 }),
     prisma.cafe.findMany({ orderBy: { createdAt: "desc" }, take: 5, select: { id: true, name: true, city: true, status: true, createdAt: true } }),
@@ -469,7 +468,7 @@ cmsUploadRouter.get("/status", requireCmsAuth, (_req, res) => {
   return sendSuccess(res, { configured: isCloudinaryConfigured(), provider: "cloudinary" });
 });
 
-cmsUploadRouter.post("/image", requireCmsRoles(...ALL_CMS_ROLES), memoryUpload.single("file"), async (req, res) => {
+cmsUploadRouter.post("/image", requireCmsAuth, memoryUpload.single("file"), async (req, res) => {
   if (!req.file) return res.status(400).json({ success: false, message: "No image file provided" });
   if (!isCloudinaryConfigured()) return res.status(503).json({ success: false, message: "Cloudinary not configured" });
   const folder = String(req.body?.folder || req.query?.folder || "general");
@@ -477,7 +476,7 @@ cmsUploadRouter.post("/image", requireCmsRoles(...ALL_CMS_ROLES), memoryUpload.s
   return sendSuccess(res, uploaded, "Image uploaded", 201);
 });
 
-cmsUploadRouter.post("/images", requireCmsRoles(...ALL_CMS_ROLES), memoryUpload.array("files", 12), async (req, res) => {
+cmsUploadRouter.post("/images", requireCmsAuth, memoryUpload.array("files", 12), async (req, res) => {
   if (!req.files?.length) return res.status(400).json({ success: false, message: "No image files provided" });
   if (!isCloudinaryConfigured()) return res.status(503).json({ success: false, message: "Cloudinary not configured" });
   const folder = String(req.body?.folder || req.query?.folder || "general");
@@ -485,7 +484,7 @@ cmsUploadRouter.post("/images", requireCmsRoles(...ALL_CMS_ROLES), memoryUpload.
   return sendSuccess(res, uploaded, "Images uploaded", 201);
 });
 
-cmsUploadRouter.delete("/", requireCmsRoles(...ADMIN_ROLES), async (req, res) => {
+cmsUploadRouter.delete("/", requireCmsAuth, async (req, res) => {
   const publicId = req.body?.publicId || req.query?.publicId;
   if (!publicId) return res.status(400).json({ success: false, message: "publicId is required" });
   await deleteCloudinaryImage(String(publicId));

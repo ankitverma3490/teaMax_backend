@@ -1,10 +1,8 @@
 import { Router } from "express";
 import { prisma } from "../../lib/prisma.js";
 import { patchRouterForAsync } from "../../lib/async-handler.js";
-import { requireCmsRoles, sendSuccess, slugify } from "./helpers.js";
+import { hasAdminPermission, requireAdminPermission, sendSuccess, slugify } from "./helpers.js";
 
-const ADMIN_ROLES = ["SUPER_ADMIN", "ADMIN", "MANAGER"];
-const ALL_CMS_ROLES = ["SUPER_ADMIN", "ADMIN", "MANAGER", "STAFF"];
 const ALLOWED_SETTING_KEYS = new Set(["moments", "franchise_opportunities", "review_categories"]);
 
 // ---- Categories ----
@@ -38,7 +36,7 @@ cmsCategoriesRouter.get("/:id", async (req, res) => {
   return sendSuccess(res, row);
 });
 
-cmsCategoriesRouter.post("/", requireCmsRoles(...ADMIN_ROLES), async (req, res) => {
+cmsCategoriesRouter.post("/", requireAdminPermission("categories", "create"), async (req, res) => {
   const { name, slug, icon, image, description, displayOrder, status } = req.body || {};
   if (!name?.trim()) return res.status(400).json({ success: false, message: "Category name is required" });
   const finalSlug = slug?.trim() ? slugify(slug) : slugify(name);
@@ -56,7 +54,7 @@ cmsCategoriesRouter.post("/", requireCmsRoles(...ADMIN_ROLES), async (req, res) 
   return sendSuccess(res, created, "Category created", 201);
 });
 
-cmsCategoriesRouter.put("/:id", requireCmsRoles(...ALL_CMS_ROLES), async (req, res) => {
+cmsCategoriesRouter.put("/:id", requireAdminPermission("categories", "edit"), async (req, res) => {
   const { name, slug, icon, image, description, displayOrder, status } = req.body || {};
   const data = {};
   if (name !== undefined) data.name = String(name).trim();
@@ -70,7 +68,7 @@ cmsCategoriesRouter.put("/:id", requireCmsRoles(...ALL_CMS_ROLES), async (req, r
   return sendSuccess(res, updated, "Category updated");
 });
 
-cmsCategoriesRouter.delete("/:id", requireCmsRoles(...ADMIN_ROLES), async (req, res) => {
+cmsCategoriesRouter.delete("/:id", requireAdminPermission("categories", "delete"), async (req, res) => {
   await prisma.cmsCategory.delete({ where: { id: req.params.id } });
   return sendSuccess(res, { id: req.params.id }, "Category deleted");
 });
@@ -126,7 +124,7 @@ cmsMenuItemsRouter.get("/:id", async (req, res) => {
   return sendSuccess(res, row);
 });
 
-cmsMenuItemsRouter.post("/", requireCmsRoles(...ADMIN_ROLES), async (req, res) => {
+cmsMenuItemsRouter.post("/", requireAdminPermission("menu", "create"), async (req, res) => {
   const { name, categoryId, price, description, image, isFeatured, isPopular, availability, dietary, displayOrder, rating } = req.body || {};
   if (!name?.trim() || !categoryId) {
     return res.status(400).json({ success: false, message: "Name and categoryId are required" });
@@ -150,7 +148,7 @@ cmsMenuItemsRouter.post("/", requireCmsRoles(...ADMIN_ROLES), async (req, res) =
   return sendSuccess(res, created, "Menu item created", 201);
 });
 
-cmsMenuItemsRouter.put("/:id", requireCmsRoles(...ALL_CMS_ROLES), async (req, res) => {
+cmsMenuItemsRouter.put("/:id", requireAdminPermission("menu", "edit"), async (req, res) => {
   const { name, categoryId, price, description, image, isFeatured, isPopular, availability, dietary, displayOrder, rating } = req.body || {};
   const data = {};
   if (name !== undefined) data.name = String(name).trim();
@@ -172,7 +170,7 @@ cmsMenuItemsRouter.put("/:id", requireCmsRoles(...ALL_CMS_ROLES), async (req, re
   return sendSuccess(res, updated, "Menu item updated");
 });
 
-cmsMenuItemsRouter.patch("/:id/featured", requireCmsRoles(...ADMIN_ROLES), async (req, res) => {
+cmsMenuItemsRouter.patch("/:id/featured", requireAdminPermission("menu", "feature"), async (req, res) => {
   const existing = await prisma.cmsMenuItem.findUnique({ where: { id: req.params.id } });
   if (!existing) return res.status(404).json({ success: false, message: "Menu item not found" });
   const nextValue = req.body?.isFeatured !== undefined ? Boolean(req.body.isFeatured) : !existing.isFeatured;
@@ -183,7 +181,7 @@ cmsMenuItemsRouter.patch("/:id/featured", requireCmsRoles(...ADMIN_ROLES), async
   return sendSuccess(res, updated, "Featured status updated");
 });
 
-cmsMenuItemsRouter.delete("/:id", requireCmsRoles(...ADMIN_ROLES), async (req, res) => {
+cmsMenuItemsRouter.delete("/:id", requireAdminPermission("menu", "delete"), async (req, res) => {
   await prisma.cmsMenuItem.delete({ where: { id: req.params.id } });
   return sendSuccess(res, { id: req.params.id }, "Menu item deleted");
 });
@@ -248,7 +246,7 @@ const pickCentreData = (body = {}, isCreate = false) => {
   return data;
 };
 
-cmsCentresRouter.post("/", requireCmsRoles(...ADMIN_ROLES), async (req, res) => {
+cmsCentresRouter.post("/", requireAdminPermission("centres", "create"), async (req, res) => {
   const body = req.body || {};
   if (!body.name?.trim() || !body.city?.trim() || !body.state?.trim() || !body.address?.trim()) {
     return res.status(400).json({ success: false, message: "name, city, state, and address are required" });
@@ -257,7 +255,7 @@ cmsCentresRouter.post("/", requireCmsRoles(...ADMIN_ROLES), async (req, res) => 
   return sendSuccess(res, created, "Centre created", 201);
 });
 
-cmsCentresRouter.put("/:id", requireCmsRoles(...ALL_CMS_ROLES), async (req, res) => {
+cmsCentresRouter.put("/:id", requireAdminPermission("centres", "edit"), async (req, res) => {
   const updated = await prisma.cmsCentre.update({
     where: { id: req.params.id },
     data: pickCentreData(req.body || {}, false)
@@ -265,7 +263,7 @@ cmsCentresRouter.put("/:id", requireCmsRoles(...ALL_CMS_ROLES), async (req, res)
   return sendSuccess(res, updated, "Centre updated");
 });
 
-cmsCentresRouter.delete("/:id", requireCmsRoles(...ADMIN_ROLES), async (req, res) => {
+cmsCentresRouter.delete("/:id", requireAdminPermission("centres", "delete"), async (req, res) => {
   await prisma.cmsCentre.delete({ where: { id: req.params.id } });
   return sendSuccess(res, { id: req.params.id }, "Centre deleted");
 });
@@ -310,24 +308,33 @@ const pickReviewData = (body = {}) => {
   return data;
 };
 
-cmsReviewsRouter.post("/", requireCmsRoles(...ADMIN_ROLES), async (req, res) => {
+cmsReviewsRouter.post("/", requireAdminPermission("reviews", "create"), async (req, res) => {
   const body = req.body || {};
   if (!body.reviewerName?.trim() || !body.reviewText?.trim()) {
     return res.status(400).json({ success: false, message: "reviewerName and reviewText are required" });
   }
-  const created = await prisma.cmsReview.create({ data: pickReviewData(body) });
+  const data = pickReviewData(body);
+  if ((data.status === "published" || data.isFeatured) && !hasAdminPermission(req.user, "reviews", "publish")) {
+    data.status = "unpublished";
+    data.isFeatured = false;
+  }
+  const created = await prisma.cmsReview.create({ data });
   return sendSuccess(res, created, "Review created", 201);
 });
 
-cmsReviewsRouter.put("/:id", requireCmsRoles(...ALL_CMS_ROLES), async (req, res) => {
+cmsReviewsRouter.put("/:id", requireAdminPermission("reviews", "edit"), async (req, res) => {
+  const data = pickReviewData(req.body || {});
+  if ((data.status === "published" || data.isFeatured) && !hasAdminPermission(req.user, "reviews", "publish")) {
+    return res.status(403).json({ success: false, message: "Forbidden: missing permission 'reviews.publish'" });
+  }
   const updated = await prisma.cmsReview.update({
     where: { id: req.params.id },
-    data: pickReviewData(req.body || {})
+    data
   });
   return sendSuccess(res, updated, "Review updated");
 });
 
-cmsReviewsRouter.delete("/:id", requireCmsRoles(...ADMIN_ROLES), async (req, res) => {
+cmsReviewsRouter.delete("/:id", requireAdminPermission("reviews", "delete"), async (req, res) => {
   await prisma.cmsReview.delete({ where: { id: req.params.id } });
   return sendSuccess(res, { id: req.params.id }, "Review deleted");
 });
@@ -378,24 +385,33 @@ const pickBlogData = (body = {}, userId = null, isCreate = false) => {
   return data;
 };
 
-cmsBlogsRouter.post("/", requireCmsRoles(...ADMIN_ROLES), async (req, res) => {
+cmsBlogsRouter.post("/", requireAdminPermission("blogs", "create"), async (req, res) => {
   const body = req.body || {};
   if (!body.title?.trim() || !body.content?.trim()) {
     return res.status(400).json({ success: false, message: "title and content are required" });
   }
-  const created = await prisma.cmsBlog.create({ data: pickBlogData(body, req.user?.id, true) });
+  const data = pickBlogData(body, req.user?.id, true);
+  if ((data.status === "published" || data.isFeatured) && !hasAdminPermission(req.user, "blogs", "publish")) {
+    data.status = "draft";
+    data.isFeatured = false;
+  }
+  const created = await prisma.cmsBlog.create({ data });
   return sendSuccess(res, created, "Blog created", 201);
 });
 
-cmsBlogsRouter.put("/:id", requireCmsRoles(...ALL_CMS_ROLES), async (req, res) => {
+cmsBlogsRouter.put("/:id", requireAdminPermission("blogs", "edit"), async (req, res) => {
+  const data = pickBlogData(req.body || {}, null, false);
+  if ((data.status === "published" || data.isFeatured) && !hasAdminPermission(req.user, "blogs", "publish")) {
+    return res.status(403).json({ success: false, message: "Forbidden: missing permission 'blogs.publish'" });
+  }
   const updated = await prisma.cmsBlog.update({
     where: { id: req.params.id },
-    data: pickBlogData(req.body || {}, null, false)
+    data
   });
   return sendSuccess(res, updated, "Blog updated");
 });
 
-cmsBlogsRouter.delete("/:id", requireCmsRoles(...ADMIN_ROLES), async (req, res) => {
+cmsBlogsRouter.delete("/:id", requireAdminPermission("blogs", "delete"), async (req, res) => {
   await prisma.cmsBlog.delete({ where: { id: req.params.id } });
   return sendSuccess(res, { id: req.params.id }, "Blog deleted");
 });
@@ -453,25 +469,33 @@ const pickOfferData = (body = {}) => {
   return data;
 };
 
-cmsOffersRouter.post("/", requireCmsRoles(...ADMIN_ROLES), async (req, res) => {
+cmsOffersRouter.post("/", requireAdminPermission("offers", "create"), async (req, res) => {
   const body = req.body || {};
   if (!body.title?.trim()) return res.status(400).json({ success: false, message: "Offer title is required" });
   const data = pickOfferData(body);
   if (!data.startDate) data.startDate = new Date();
   if (!data.endDate) data.endDate = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+  if ((data.status === "active" || data.isFeatured) && !hasAdminPermission(req.user, "offers", "publish")) {
+    data.status = "inactive";
+    data.isFeatured = false;
+  }
   const created = await prisma.cmsOffer.create({ data });
   return sendSuccess(res, created, "Offer created", 201);
 });
 
-cmsOffersRouter.put("/:id", requireCmsRoles(...ALL_CMS_ROLES), async (req, res) => {
+cmsOffersRouter.put("/:id", requireAdminPermission("offers", "edit"), async (req, res) => {
+  const data = pickOfferData(req.body || {});
+  if ((data.status === "active" || data.isFeatured) && !hasAdminPermission(req.user, "offers", "publish")) {
+    return res.status(403).json({ success: false, message: "Forbidden: missing permission 'offers.publish'" });
+  }
   const updated = await prisma.cmsOffer.update({
     where: { id: req.params.id },
-    data: pickOfferData(req.body || {})
+    data
   });
   return sendSuccess(res, updated, "Offer updated");
 });
 
-cmsOffersRouter.delete("/:id", requireCmsRoles(...ADMIN_ROLES), async (req, res) => {
+cmsOffersRouter.delete("/:id", requireAdminPermission("offers", "delete"), async (req, res) => {
   await prisma.cmsOffer.delete({ where: { id: req.params.id } });
   return sendSuccess(res, { id: req.params.id }, "Offer deleted");
 });
@@ -489,7 +513,12 @@ cmsSettingsRouter.get("/:key", async (req, res) => {
   return sendSuccess(res, row?.value ?? (key === "moments" ? { images: [] } : []));
 });
 
-cmsSettingsRouter.put("/:key", requireCmsRoles("SUPER_ADMIN", "ADMIN"), async (req, res) => {
+cmsSettingsRouter.put("/:key", (req, res, next) => {
+  const key = String(req.params.key || "");
+  if (key === "moments") return requireAdminPermission("moments", "edit")(req, res, next);
+  if (key === "review_categories") return requireAdminPermission("reviews", "edit")(req, res, next);
+  return requireAdminPermission("settings", "edit")(req, res, next);
+}, async (req, res) => {
   const key = String(req.params.key || "");
   if (!ALLOWED_SETTING_KEYS.has(key)) {
     return res.status(400).json({ success: false, message: "Invalid setting key" });

@@ -7,6 +7,7 @@ import { hashPasswordSetupToken, generateRawPasswordSetupToken } from "../../lib
 import { sendMail } from "../../lib/mailer.js";
 import { defaultOwnerPermissions } from "../../lib/permissions.js";
 import { runExpiredDemoCleanup } from "../../lib/trialCleanup.js";
+import { normalizeAdminPermissions } from "../teamax/helpers.js";
 
 export const authRouter = Router();
 
@@ -151,7 +152,7 @@ authRouter.post("/login", validate(schemas.login), async (req, res) => {
       avatar: user.avatar || null,
       department: user.department || null,
       designation: user.designation || null,
-      permissions: user.adminPermissions || null,
+      permissions: adminRole ? normalizeAdminPermissions(user.adminPermissions, adminRole) : null,
       timezone: user.timezone || "Asia/Kolkata",
       currency: user.currency || "₹ INR"
     },
@@ -206,7 +207,9 @@ authRouter.get("/me", async (req, res) => {
       avatar: req.user.avatar || null,
       department: req.user.department || null,
       designation: req.user.designation || null,
-      permissions: req.user.adminPermissions || null,
+      permissions: (req.user.adminRole || req.user.systemRole === "SUPER_ADMIN")
+        ? normalizeAdminPermissions(req.user.adminPermissions, req.user.adminRole || req.user.systemRole)
+        : null,
       timezone: req.user.timezone || "Asia/Kolkata",
       currency: req.user.currency || "₹ INR"
     },

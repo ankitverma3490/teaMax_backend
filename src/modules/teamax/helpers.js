@@ -6,6 +6,78 @@ cloudinary.config({
   api_secret: process.env.CLOUDINARY_API_SECRET
 });
 
+export const ADMIN_PERMISSION_SCHEMA = {
+  // Franchise Network (SaaS)
+  cafes: ["view", "create", "edit", "status", "features"],
+  plans: ["view", "create", "edit", "assign"],
+  enquiries: ["view", "edit", "convert", "delete"],
+  support: ["view", "reply", "status"],
+  platformSettings: ["view", "edit", "viewLogs"],
+  // Guest Website CMS
+  dashboard: ["view"],
+  categories: ["view", "create", "edit", "delete"],
+  menu: ["view", "create", "edit", "delete", "feature"],
+  centres: ["view", "create", "edit", "delete"],
+  franchise: ["view", "create", "edit", "delete", "status", "manageInquiries"],
+  reviews: ["view", "create", "edit", "delete", "publish"],
+  blogs: ["view", "create", "edit", "delete", "publish"],
+  offers: ["view", "create", "edit", "delete", "publish"],
+  moments: ["view", "edit"],
+  // Team & Account
+  team: ["view", "create", "edit", "delete"],
+  settings: ["view", "edit"]
+};
+
+export const buildFullAdminPermissions = () =>
+  Object.fromEntries(Object.entries(ADMIN_PERMISSION_SCHEMA).map(([k, actions]) => [k, [...actions]]));
+
+export const normalizeAdminPermissions = (raw, role = "STAFF") => {
+  const upperRole = String(role || "").toUpperCase().trim();
+  if (upperRole === "SUPER_ADMIN" || upperRole === "SUPER ADMINISTRATOR" || upperRole === "ADMIN") {
+    return buildFullAdminPermissions();
+  }
+  if (!raw) return { dashboard: ["view"] };
+
+  // Legacy flat array format: ["blogs", "menu", ...]
+  if (Array.isArray(raw)) {
+    if (raw.includes("all")) return buildFullAdminPermissions();
+    const out = { dashboard: ["view"] };
+    for (const key of raw) {
+      if (ADMIN_PERMISSION_SCHEMA[key]) {
+        out[key] = upperRole === "MANAGER"
+          ? [...ADMIN_PERMISSION_SCHEMA[key]]
+          : ADMIN_PERMISSION_SCHEMA[key].filter((a) => a === "view" || a === "edit");
+      }
+    }
+    return out;
+  }
+
+  // New object matrix format: { blogs: ["view", "create", "edit"], ... }
+  if (typeof raw === "object") {
+    const out = { dashboard: ["view"] };
+    for (const [key, actions] of Object.entries(raw)) {
+      if (!ADMIN_PERMISSION_SCHEMA[key] || !Array.isArray(actions)) continue;
+      const valid = actions.filter((a) => ADMIN_PERMISSION_SCHEMA[key].includes(a));
+      if (valid.length > 0) {
+        out[key] = Array.from(new Set(valid));
+      }
+    }
+    return out;
+  }
+
+  return { dashboard: ["view"] };
+};
+
+export const hasAdminPermission = (user, moduleKey, action = "view") => {
+  if (!user) return false;
+  if (user.systemRole === "SUPER_ADMIN") return true;
+  const role = String(user.adminRole || user.role || "").toUpperCase().trim();
+  if (role === "SUPER_ADMIN" || role === "SUPER ADMINISTRATOR" || role === "ADMIN") return true;
+  const normalized = normalizeAdminPermissions(user.adminPermissions ?? user.permissions, role);
+  const granted = normalized[moduleKey];
+  return Array.isArray(granted) && granted.includes(action);
+};
+
 export const sendSuccess = (res, data, message = undefined, status = 200, meta = undefined) => {
   const payload = { success: true, data };
   if (message) payload.message = message;
@@ -39,6 +111,19 @@ export const requireCmsRoles = (...allowedRoles) => (req, res, next) => {
     return next();
   }
   return res.status(403).json({ success: false, message: "Forbidden: insufficient admin role" });
+};
+
+export const requireAdminPermission = (moduleKey, action = "view") => (req, res, next) => {
+  if (!req.user) {
+    return res.status(401).json({ success: false, message: "Authentication required" });
+  }
+  if (hasAdminPermission(req.user, moduleKey, action)) {
+    return next();
+  }
+  return res.status(403).json({
+    success: false,
+    message: `Forbidden: missing permission '${moduleKey}.${action}'`
+  });
 };
 
 export const isCloudinaryConfigured = () =>
