@@ -103,7 +103,7 @@ authRouter.post("/login", validate(schemas.login), async (req, res) => {
   if (membership?.cafeId) {
     await runExpiredDemoCleanup({ actorName: "LOGIN_CHECK", cafeId: membership.cafeId });
   }
-  if (user.systemRole !== "SUPER_ADMIN" && !membership) {
+  if (user.systemRole !== "SUPER_ADMIN" && !user.adminRole && !membership) {
     return res.status(403).json({ message: "No active cafe membership is linked to this email." });
   }
   if (user.isDemoAccount) {
