@@ -63,8 +63,9 @@ export const authMiddleware = async (req, res, next) => {
       : null;
 
     const resolvedSalonId = membership?.cafeId || customerProfile?.cafeId || null;
+    const isPlatformAdmin = user.systemRole === "SUPER_ADMIN" || Boolean(user.adminRole);
 
-    if (resolvedSalonId) {
+    if (resolvedSalonId && !isPlatformAdmin) {
       const cafe = await prisma.cafe.findUnique({
         where: { id: resolvedSalonId },
         select: { status: true }
