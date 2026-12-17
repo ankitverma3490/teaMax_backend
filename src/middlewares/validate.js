@@ -259,6 +259,20 @@ export const schemas = {
       ownerEmail: optionalEmailLike,
       ownerPassword: z.string().min(6).optional(),
       publishToGuestSite: z.boolean().optional(),
+      centreDetails: z.object({
+        coverImage: z.string().max(2000).nullable().optional(),
+        shortDescription: z.string().max(1000).nullable().optional(),
+        detailedDescription: z.string().max(5000).nullable().optional(),
+        locality: z.string().max(200).nullable().optional(),
+        postalCode: z.string().max(30).nullable().optional(),
+        whatsappNumber: z.string().max(30).nullable().optional(),
+        googleMapUrl: z.string().max(2000).nullable().optional(),
+        swiggyUrl: z.string().max(2000).nullable().optional(),
+        zomatoUrl: z.string().max(2000).nullable().optional(),
+        holidayHours: z.string().max(500).nullable().optional(),
+        status: z.enum(["active", "coming_soon", "inactive"]).optional(),
+        isFeatured: z.boolean().optional()
+      }).optional(),
       featureFlags: z.record(z.boolean()).optional()
     })
   }),

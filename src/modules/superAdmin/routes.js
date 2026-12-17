@@ -154,7 +154,8 @@ superAdminRouter.get("/dashboard", asyncHandler(async (req, res) => {
 }));
 
 superAdminRouter.post("/cafes", validate(schemas.cafe), asyncHandler(async (req, res) => {
-  const { ownerName, ownerEmail, ownerPassword, featureFlags, trialStartsAt, trialEndsAt, taxRate, publishToGuestSite, state, ...cafeData } = req.body;
+  const { ownerName, ownerEmail, ownerPassword, featureFlags, trialStartsAt, trialEndsAt, taxRate, publishToGuestSite, state, centreDetails, ...cafeData } = req.body;
+  const normalizedOwnerEmail = ownerEmail ? String(ownerEmail).trim().toLowerCase() : "";
 
   const cafe = await prisma.$transaction(async (tx) => {
     const createdCafe = await tx.cafe.create({
@@ -168,11 +169,11 @@ superAdminRouter.post("/cafes", validate(schemas.cafe), asyncHandler(async (req,
       }
     });
 
-    if (ownerEmail && ownerName && ownerPassword) {
+    if (normalizedOwnerEmail && ownerName && ownerPassword) {
       const owner = await tx.user.create({
         data: {
           name: ownerName,
-          email: ownerEmail,
+          email: normalizedOwnerEmail,
           passwordHash: await bcrypt.hash(ownerPassword, 10),
           systemRole: "CAFE_USER"
         }
@@ -189,6 +190,7 @@ superAdminRouter.post("/cafes", validate(schemas.cafe), asyncHandler(async (req,
     }
 
     if (publishToGuestSite && tx.cmsCentre?.create) {
+      const cd = centreDetails || {};
       await tx.cmsCentre.create({
         data: {
           name: createdCafe.name,
@@ -199,8 +201,19 @@ superAdminRouter.post("/cafes", validate(schemas.cafe), asyncHandler(async (req,
           country: createdCafe.country || "India",
           address: createdCafe.address || `${createdCafe.city || "India"}`,
           contactNumber: createdCafe.phone || null,
-          email: createdCafe.email || ownerEmail || null,
-          status: "active"
+          email: createdCafe.email || normalizedOwnerEmail || null,
+          coverImage: cd.coverImage || null,
+          shortDescription: cd.shortDescription || null,
+          detailedDescription: cd.detailedDescription || null,
+          locality: cd.locality || null,
+          postalCode: cd.postalCode || null,
+          whatsappNumber: cd.whatsappNumber || createdCafe.phone || null,
+          googleMapUrl: cd.googleMapUrl || null,
+          swiggyUrl: cd.swiggyUrl || null,
+          zomatoUrl: cd.zomatoUrl || null,
+          holidayHours: cd.holidayHours || null,
+          status: cd.status || "active",
+          isFeatured: Boolean(cd.isFeatured)
         }
       });
     }
