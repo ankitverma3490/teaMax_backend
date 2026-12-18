@@ -20,7 +20,8 @@ export const authMiddleware = async (req, res, next) => {
         url.startsWith("/api/v1/settings") ||
         url.startsWith("/api/v1/franchise-opportunities")
       )) ||
-      (req.method === "POST" && /^\/api\/v1\/franchise-opportunities\/[^/]+\/inquiries/.test(url));
+      (req.method === "POST" && /^\/api\/v1\/franchise-opportunities\/[^/]+\/inquiries/.test(url)) ||
+      (req.method === "POST" && /^\/api\/v1\/centres\/[^/]+\/online-order/.test(url));
 
     if (
       url === "/" ||
