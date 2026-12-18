@@ -1,6 +1,9 @@
 import { Router } from "express";
 import { prisma } from "../../lib/prisma.js";
 import { patchRouterForAsync } from "../../lib/async-handler.js";
+import { createInvoiceNumber } from "../../lib/pos.js";
+import { logCustomerTimeline, refreshCustomerInsights } from "../../lib/phase2.js";
+import { createStaffNotification } from "../../lib/phase4.js";
 import { hasAdminPermission, requireAdminPermission, sendSuccess, slugify } from "./helpers.js";
 
 const ALLOWED_SETTING_KEYS = new Set(["moments", "franchise_opportunities", "review_categories"]);
@@ -211,6 +214,299 @@ cmsCentresRouter.get("/", async (req, res) => {
     orderBy: [{ isFeatured: "desc" }, { createdAt: "desc" }]
   });
   return sendSuccess(res, rows);
+});
+
+const resolveCentreAndCafe = async (idOrSlug) => {
+  const key = String(idOrSlug || "").trim();
+  const centre = await prisma.cmsCentre.findFirst({
+    where: { OR: [{ id: key }, { slug: key }] },
+    include: { cafe: { select: { id: true, name: true, slug: true, status: true, currency: true, taxRate: true } } }
+  });
+  let cafe = centre?.cafe || null;
+  if (!cafe && centre?.slug) {
+    cafe = await prisma.cafe.findUnique({
+      where: { slug: centre.slug },
+      select: { id: true, name: true, slug: true, status: true, currency: true, taxRate: true }
+    });
+  }
+  if (!cafe && !centre) {
+    cafe = await prisma.cafe.findFirst({
+      where: { OR: [{ id: key }, { slug: key }] },
+      select: { id: true, name: true, slug: true, status: true, currency: true, taxRate: true }
+    });
+  }
+  return { centre, cafe };
+};
+
+cmsCentresRouter.get("/:id/pos-menu", async (req, res) => {
+  const { centre, cafe } = await resolveCentreAndCafe(req.params.id);
+  if (!centre && !cafe) {
+    return res.status(404).json({ success: false, message: "Centre not found" });
+  }
+
+  if (cafe && !["SUSPENDED", "EXPIRED"].includes(cafe.status)) {
+    const [posCategories, posServices] = await Promise.all([
+      prisma.serviceCategory.findMany({
+        where: { cafeId: cafe.id, isActive: true },
+        include: { parent: { select: { id: true, name: true } } },
+        orderBy: { name: "asc" }
+      }),
+      prisma.service.findMany({
+        where: { cafeId: cafe.id, isActive: true, hideFromCatalogue: false },
+        include: { category: { include: { parent: { select: { id: true, name: true } } } } },
+        orderBy: [{ position: "asc" }, { name: "asc" }]
+      })
+    ]);
+
+    if (posServices.length > 0) {
+      const items = posServices.map((s) => ({
+        id: s.id,
+        name: s.name,
+        price: Number(s.salePrice ?? s.price ?? 0),
+        originalPrice: Number(s.price ?? 0),
+        taxRate: Number(s.taxRate ?? 0),
+        prepTimeMin: Number(s.durationMin ?? 0),
+        categoryId: s.categoryId || "uncategorized",
+        categoryName: s.category?.name || "Menu",
+        parentCategoryId: s.category?.parent?.id || null,
+        parentCategoryName: s.category?.parent?.name || null,
+        description: typeof s.description === "string" ? s.description : "",
+        imageUrl: s.imageUrl || null,
+        isFeatured: Boolean(s.isFeatured),
+        isPopular: Boolean(s.isPopular)
+      }));
+
+      const countByCat = new Map();
+      for (const item of items) {
+        countByCat.set(item.categoryId, (countByCat.get(item.categoryId) || 0) + 1);
+      }
+
+      const categories = posCategories
+        .filter((c) => countByCat.has(c.id))
+        .map((c) => ({
+          id: c.id,
+          name: c.name,
+          parentName: c.parent?.name || null,
+          itemCount: countByCat.get(c.id) || 0
+        }));
+
+      if (countByCat.has("uncategorized")) {
+        categories.push({
+          id: "uncategorized",
+          name: "Other Menu",
+          parentName: null,
+          itemCount: countByCat.get("uncategorized")
+        });
+      }
+
+      return sendSuccess(res, {
+        linkedToPos: true,
+        source: "POS",
+        canPlacePosOrder: true,
+        cafe: { id: cafe.id, name: cafe.name, slug: cafe.slug, currency: cafe.currency || "INR" },
+        categories,
+        items
+      });
+    }
+  }
+
+  const [cmsCategories, cmsItems] = await Promise.all([
+    prisma.cmsCategory.findMany({
+      where: { status: "active" },
+      orderBy: [{ displayOrder: "asc" }, { name: "asc" }]
+    }),
+    prisma.cmsMenuItem.findMany({
+      where: { availability: "available" },
+      include: { category: { select: { id: true, name: true } } },
+      orderBy: [{ displayOrder: "asc" }, { name: "asc" }]
+    })
+  ]);
+
+  const items = cmsItems.map((m) => ({
+    id: m.id,
+    name: m.name,
+    price: Number(m.price ?? 0),
+    originalPrice: Number(m.price ?? 0),
+    taxRate: 0,
+    prepTimeMin: 0,
+    categoryId: m.categoryId || "uncategorized",
+    categoryName: m.category?.name || "Menu",
+    parentCategoryId: null,
+    parentCategoryName: null,
+    description: m.description || "",
+    imageUrl: m.image || null,
+    isFeatured: Boolean(m.isFeatured),
+    isPopular: Boolean(m.isPopular)
+  }));
+
+  const countByCat = new Map();
+  for (const item of items) {
+    countByCat.set(item.categoryId, (countByCat.get(item.categoryId) || 0) + 1);
+  }
+
+  const categories = cmsCategories
+    .filter((c) => countByCat.has(c.id))
+    .map((c) => ({
+      id: c.id,
+      name: c.name,
+      parentName: null,
+      itemCount: countByCat.get(c.id) || 0
+    }));
+
+  return sendSuccess(res, {
+    linkedToPos: Boolean(cafe),
+    source: "CMS_FALLBACK",
+    canPlacePosOrder: false,
+    cafe: cafe ? { id: cafe.id, name: cafe.name, slug: cafe.slug, currency: cafe.currency || "INR" } : null,
+    categories,
+    items
+  });
+});
+
+cmsCentresRouter.post("/:id/online-order", async (req, res) => {
+  const { customerName, customerPhone, customerEmail, orderType, notes, items } = req.body || {};
+  const cleanName = String(customerName || "").trim();
+  const rawPhone = String(customerPhone || "").trim();
+  const phoneDigits = rawPhone.replace(/\D/g, "");
+  const cleanEmail = String(customerEmail || "").trim();
+  const cleanNotes = String(notes || "").trim();
+
+  if (cleanName.length < 2) {
+    return res.status(400).json({ success: false, message: "Full name is required (at least 2 characters)" });
+  }
+  if (phoneDigits.length < 10 || phoneDigits.length > 15) {
+    return res.status(400).json({ success: false, message: "Enter a valid mobile number (10-15 digits)" });
+  }
+  if (!Array.isArray(items) || items.length === 0) {
+    return res.status(400).json({ success: false, message: "Select at least one menu item" });
+  }
+
+  const normalizedItems = [];
+  for (const entry of items) {
+    const serviceId = String(entry?.serviceId || "").trim();
+    const qty = Number(entry?.qty || 0);
+    if (!serviceId || !Number.isInteger(qty) || qty < 1 || qty > 99) {
+      return res.status(400).json({ success: false, message: "Each selected menu item must have a valid quantity (1-99)" });
+    }
+    normalizedItems.push({ serviceId, qty });
+  }
+
+  const { cafe } = await resolveCentreAndCafe(req.params.id);
+  if (!cafe || ["SUSPENDED", "EXPIRED"].includes(cafe.status)) {
+    return res.status(400).json({ success: false, message: "Online POS ordering is not active for this outlet yet." });
+  }
+
+  const uniqueServiceIds = Array.from(new Set(normalizedItems.map((i) => i.serviceId)));
+  const services = await prisma.service.findMany({
+    where: { cafeId: cafe.id, id: { in: uniqueServiceIds }, isActive: true }
+  });
+  const serviceMap = new Map(services.map((s) => [s.id, s]));
+  if (serviceMap.size !== uniqueServiceIds.length) {
+    return res.status(400).json({ success: false, message: "One or more selected menu items are no longer available." });
+  }
+
+  let subtotal = 0;
+  let tax = 0;
+  let totalQty = 0;
+  const invoiceItemsData = normalizedItems.map(({ serviceId, qty }) => {
+    const svc = serviceMap.get(serviceId);
+    const unitPrice = Number(svc.salePrice ?? svc.price ?? 0);
+    const taxPct = Number(svc.taxRate ?? 0);
+    const lineSub = unitPrice * qty;
+    const lineTax = Number(((lineSub * taxPct) / 100).toFixed(2));
+    const lineTotal = Number((lineSub + lineTax).toFixed(2));
+    subtotal += lineSub;
+    tax += lineTax;
+    totalQty += qty;
+    return {
+      serviceId: svc.id,
+      serviceName: svc.name,
+      qty,
+      unitPrice,
+      taxPct,
+      lineTotal,
+      itemType: "SERVICE"
+    };
+  });
+
+  subtotal = Number(subtotal.toFixed(2));
+  tax = Number(tax.toFixed(2));
+  const total = Number((subtotal + tax).toFixed(2));
+  const cleanPhone = rawPhone;
+  const orderTypeLabel = String(orderType || "").toUpperCase() === "DINE_IN" ? "Dine-In" : "Takeaway";
+  const invoiceNotes = `[Online Order · ${orderTypeLabel}]${cleanNotes ? ` ${cleanNotes}` : ""}`;
+
+  const invoice = await prisma.$transaction(async (tx) => {
+    let customer = await tx.customer.findFirst({
+      where: {
+        cafeId: cafe.id,
+        OR: [
+          { phone: cleanPhone },
+          { phone: phoneDigits },
+          ...(cleanEmail ? [{ email: cleanEmail }] : [])
+        ]
+      }
+    });
+    if (!customer) {
+      customer = await tx.customer.create({
+        data: {
+          cafeId: cafe.id,
+          name: cleanName,
+          phone: cleanPhone,
+          email: cleanEmail || null,
+          source: "ONLINE_ORDER"
+        }
+      });
+    }
+
+    const invoiceNumber = await createInvoiceNumber(tx, cafe.id, null);
+    const createdInvoice = await tx.invoice.create({
+      data: {
+        cafeId: cafe.id,
+        branchId: null,
+        customerId: customer.id,
+        invoiceNumber,
+        status: "STARTED",
+        startedAt: new Date(),
+        subtotal,
+        discount: 0,
+        tax,
+        total,
+        paidAmount: 0,
+        balanceAmount: total,
+        notes: invoiceNotes,
+        items: { create: invoiceItemsData }
+      },
+      include: { items: true, customer: true }
+    });
+
+    await logCustomerTimeline(tx, customer.id, "INVOICE", "Online cafe order placed", createdInvoice.invoiceNumber, createdInvoice.id).catch(() => {});
+    await refreshCustomerInsights(tx, customer.id).catch(() => {});
+
+    return createdInvoice;
+  });
+
+  await createStaffNotification({
+    cafeId: cafe.id,
+    userCafeId: null,
+    title: `New Online Order (${orderTypeLabel})`,
+    message: `${cleanName} ordered ${totalQty} item(s) — ₹${total.toFixed(0)}`,
+    type: "ORDER",
+    linkUrl: `/admin/pos-dashboard/${invoice.id}`
+  }).catch(() => {});
+
+  return sendSuccess(res, {
+    orderId: invoice.id,
+    orderNumber: invoice.invoiceNumber,
+    status: invoice.status,
+    orderType: orderTypeLabel,
+    subtotal,
+    tax,
+    total,
+    itemCount: totalQty,
+    cafeName: cafe.name,
+    items: invoice.items
+  }, "Order placed successfully", 201);
 });
 
 cmsCentresRouter.get("/:id", async (req, res) => {
