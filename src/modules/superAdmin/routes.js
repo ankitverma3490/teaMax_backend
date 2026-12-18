@@ -169,6 +169,16 @@ superAdminRouter.post("/cafes", validate(schemas.cafe), asyncHandler(async (req,
       }
     });
 
+    await tx.branch.create({
+      data: {
+        cafeId: createdCafe.id,
+        name: "Main Outlet",
+        address: createdCafe.address || createdCafe.city || null,
+        phone: createdCafe.phone || null,
+        isActive: true
+      }
+    });
+
     if (normalizedOwnerEmail && ownerName && ownerPassword) {
       const owner = await tx.user.create({
         data: {
