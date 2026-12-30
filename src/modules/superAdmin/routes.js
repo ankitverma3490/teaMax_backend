@@ -212,6 +212,7 @@ superAdminRouter.post("/cafes", validate(schemas.cafe), asyncHandler(async (req,
           address: createdCafe.address || `${createdCafe.city || "India"}`,
           contactNumber: createdCafe.phone || null,
           email: createdCafe.email || normalizedOwnerEmail || null,
+          websiteUrl: cd.websiteUrl ? String(cd.websiteUrl).trim() : null,
           coverImage: cd.coverImage || null,
           shortDescription: cd.shortDescription || null,
           detailedDescription: cd.detailedDescription || null,
@@ -248,13 +249,15 @@ superAdminRouter.get("/cafes", asyncHandler(async (req, res) => {
             { email: { contains: q, mode: "insensitive" } },
             { phone: { contains: q, mode: "insensitive" } },
             { city: { contains: q, mode: "insensitive" } },
-            { country: { contains: q, mode: "insensitive" } }
+            { country: { contains: q, mode: "insensitive" } },
+            { cmsCentres: { some: { websiteUrl: { contains: q, mode: "insensitive" } } } }
           ]
         } : {})
       },
       include: {
         subscriptions: { include: { plan: true, history: { orderBy: { createdAt: "desc" } } } },
-        users: { include: { user: true } }
+        users: { include: { user: true } },
+        cmsCentres: true
       },
       orderBy: { createdAt: "desc" }
     })
@@ -269,7 +272,8 @@ superAdminRouter.get("/cafes/:id", asyncHandler(async (req, res) =>
         users: { include: { user: true, branch: true } },
         branches: true,
         services: true,
-        customers: true
+        customers: true,
+        cmsCentres: true
       }
     })
   )

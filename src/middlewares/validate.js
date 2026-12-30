@@ -260,6 +260,7 @@ export const schemas = {
       ownerPassword: z.string().min(6).optional(),
       publishToGuestSite: z.boolean().optional(),
       centreDetails: z.object({
+        websiteUrl: z.string().max(100).nullable().optional(),
         coverImage: z.string().max(2000).nullable().optional(),
         shortDescription: z.string().max(1000).nullable().optional(),
         detailedDescription: z.string().max(5000).nullable().optional(),
