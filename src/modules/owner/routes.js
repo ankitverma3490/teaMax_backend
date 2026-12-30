@@ -527,109 +527,93 @@ ownerRouter.get("/service-categories/export", requireCafePermission("services", 
 
 ownerRouter.get("/service-categories/test-template", requireCafePermission("services", "view"), async (req, res) => {
   const workbook = new ExcelJS.Workbook();
-  workbook.creator = "Respark ERP";
+  workbook.creator = "TeaMax Cafe POS";
   workbook.created = new Date();
 
-  const worksheet = workbook.addWorksheet("Service Test Data");
+  const worksheet = workbook.addWorksheet("Cafe Menu Test Data");
 
   const columns = [
-    { header: "ServiceName (Mandatory)", key: "name", width: 28 },
+    { header: "ItemName (Mandatory)", key: "name", width: 28 },
     { header: "Category (Mandatory)", key: "category", width: 22 },
     { header: "Price (Mandatory)", key: "price", width: 18 },
-    { header: "DurationMin (Mandatory)", key: "durationMin", width: 24 },
+    { header: "PrepTimeMin (Mandatory)", key: "durationMin", width: 24 },
     { header: "Subcategory (Optional)", key: "subcategory", width: 24 },
-    { header: "Gender (Optional)", key: "gender", width: 18 },
     { header: "TaxRate (Optional)", key: "taxRate", width: 18 },
-    { header: "CommissionPct (Optional)", key: "commissionPct", width: 22 },
-    { header: "Description (Optional)", key: "description", width: 35 },
-    { header: "OnlineBooking (Optional)", key: "onlineBooking", width: 22 }
+    { header: "Description (Optional)", key: "description", width: 38 },
+    { header: "OnlineOrder (Optional)", key: "onlineBooking", width: 22 }
   ];
 
   worksheet.columns = columns;
 
   const sampleRows = [
     {
-      name: "Haircut & Beard Styling",
-      category: "Hair Care",
-      price: 1500,
-      durationMin: 45,
-      subcategory: "Men's Grooming",
-      gender: "MALE",
-      taxRate: 0,
-      commissionPct: 15,
-      description: "Premium haircut with hot towel beard shaping",
-      onlineBooking: "YES"
-    },
-    {
-      name: "Keratin Smooth Treatment",
-      category: "Hair Care",
-      price: 8500,
-      durationMin: 120,
-      subcategory: "Chemical Treatments",
-      gender: "FEMALE",
+      name: "TeaMax Signature Masala Chai",
+      category: "Hot Beverages",
+      price: 25,
+      durationMin: 5,
+      subcategory: "Kulhad Chai",
       taxRate: 5,
-      commissionPct: 20,
-      description: "Formaldehyde-free protein smoothing treatment",
+      description: "Slow-brewed Assam tea with fresh ginger, cardamom, and spices served in earthen kulhad",
       onlineBooking: "YES"
     },
     {
-      name: "Hydra Deep Cleansing Facial",
-      category: "Skin Care",
-      price: 4500,
-      durationMin: 60,
-      subcategory: "Facials",
-      gender: "UNISEX",
-      taxRate: 0,
-      commissionPct: 15,
-      description: "Multi-step hydrating extraction and serum infusion",
-      onlineBooking: "YES"
-    },
-    {
-      name: "Classic Manicure & Pedicure",
-      category: "Nail Care",
-      price: 2800,
-      durationMin: 60,
-      subcategory: "Hands & Feet",
-      gender: "UNISEX",
-      taxRate: 0,
-      commissionPct: 10,
-      description: "Nail shaping, cuticle care and soothing scrub",
-      onlineBooking: "YES"
-    },
-    {
-      name: "Bridal Makeup & Styling",
-      category: "Makeup & Styling",
-      price: 25000,
-      durationMin: 180,
-      subcategory: "Bridal",
-      gender: "FEMALE",
-      taxRate: 10,
-      commissionPct: 25,
-      description: "HD bridal makeup with hair styling and draping",
-      onlineBooking: "NO"
-    },
-    {
-      name: "Swedish Full Body Massage",
-      category: "Spa & Wellness",
-      price: 5000,
-      durationMin: 60,
-      subcategory: "Massages",
-      gender: "UNISEX",
+      name: "Smoky Kulhad Ginger Chai",
+      category: "Hot Beverages",
+      price: 35,
+      durationMin: 5,
+      subcategory: "Kulhad Chai",
       taxRate: 5,
-      commissionPct: 20,
-      description: "Relaxing light to medium pressure body massage",
+      description: "Strong adrak chai with smoky kulhad aroma",
       onlineBooking: "YES"
     },
     {
-      name: "Hair Root Touch-up",
-      category: "Hair Care",
-      price: 3200,
-      durationMin: 60,
-      subcategory: "Hair Coloring",
-      gender: "UNISEX",
-      taxRate: 0,
-      commissionPct: 12,
-      description: "Ammonia-free grey coverage root touch-up",
+      name: "Classic Cold Coffee",
+      category: "Cold Beverages",
+      price: 99,
+      durationMin: 5,
+      subcategory: "Cold Coffee",
+      taxRate: 5,
+      description: "Rich espresso blended with chilled milk and creamy froth",
+      onlineBooking: "YES"
+    },
+    {
+      name: "Peach Mint Iced Tea",
+      category: "Cold Beverages",
+      price: 89,
+      durationMin: 5,
+      subcategory: "Iced Teas & Coolers",
+      taxRate: 5,
+      description: "Refreshing brewed iced tea infused with peach and fresh mint",
+      onlineBooking: "YES"
+    },
+    {
+      name: "Crispy Veg Cheese Burger",
+      category: "Snacks & Bites",
+      price: 119,
+      durationMin: 10,
+      subcategory: "Burgers",
+      taxRate: 5,
+      description: "Golden herb-crusted patty with melted cheese and signature house mayo",
+      onlineBooking: "YES"
+    },
+    {
+      name: "Peri Peri French Fries",
+      category: "Snacks & Bites",
+      price: 89,
+      durationMin: 8,
+      subcategory: "Fries & Sides",
+      taxRate: 5,
+      description: "Crispy golden fries tossed in tangy peri peri spice mix",
+      onlineBooking: "YES"
+    },
+    {
+      name: "Bombay Veg Grilled Sandwich",
+      category: "Snacks & Bites",
+      price: 109,
+      durationMin: 10,
+      subcategory: "Sandwiches",
+      taxRate: 5,
+      description: "Toasted triple-layer sandwich with mint chutney, fresh veggies, and cheese",
       onlineBooking: "YES"
     }
   ];
@@ -696,16 +680,14 @@ ownerRouter.get("/service-categories/test-template", requireCafePermission("serv
   });
 
   const guideData = [
-    ["ServiceName", "MANDATORY", "Text (e.g. Haircut & Styling)", "The title or name of the service."],
-    ["Category", "MANDATORY", "Text (e.g. Hair Care, Skin Care)", "Main service category (created automatically if new)."],
-    ["Price", "MANDATORY", "Number (e.g. 1500)", "Selling price of the service."],
-    ["DurationMin", "MANDATORY", "Number in minutes (e.g. 30, 45, 60)", "Service duration in minutes."],
-    ["Subcategory", "OPTIONAL", "Text (e.g. Chemical Treatments)", "Child subcategory under the parent category."],
-    ["Gender", "OPTIONAL", "UNISEX, FEMALE, MALE", "Target gender for this service. Defaults to UNISEX."],
-    ["TaxRate", "OPTIONAL", "Percentage number (e.g. 0, 5, 18)", "Service tax percentage."],
-    ["CommissionPct", "OPTIONAL", "Percentage number (e.g. 10, 15)", "Staff commission percentage on this service."],
-    ["Description", "OPTIONAL", "Text", "Detailed description of what the service includes."],
-    ["OnlineBooking", "OPTIONAL", "YES / NO", "Whether this service is visible for online catalog bookings."]
+    ["ItemName", "MANDATORY", "Text (e.g. Kulhad Masala Chai)", "The title or name of the cafe menu item."],
+    ["Category", "MANDATORY", "Text (e.g. Hot Beverages, Snacks & Bites)", "Main menu category (created automatically if new)."],
+    ["Price", "MANDATORY", "Number in INR (e.g. 25, 99, 149)", "Selling price of the menu item."],
+    ["PrepTimeMin", "MANDATORY", "Number in minutes (e.g. 5, 10, 15)", "Estimated preparation time in minutes."],
+    ["Subcategory", "OPTIONAL", "Text (e.g. Kulhad Chai, Burgers)", "Child subcategory under the parent category."],
+    ["TaxRate", "OPTIONAL", "Percentage number (e.g. 0, 5, 12)", "GST / tax percentage applicable to the item."],
+    ["Description", "OPTIONAL", "Text", "Short description or ingredients shown on POS & online menu."],
+    ["OnlineOrder", "OPTIONAL", "YES / NO", "Whether this item is available for online & QR ordering."]
   ];
 
   guideData.forEach((row, i) => {
@@ -735,7 +717,7 @@ ownerRouter.get("/service-categories/test-template", requireCafePermission("serv
   ];
 
   res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
-  res.setHeader("Content-Disposition", 'attachment; filename="Services_Test_Data.xlsx"');
+  res.setHeader("Content-Disposition", 'attachment; filename="TeaMax_Menu_Template.xlsx"');
 
   await workbook.xlsx.write(res);
   res.end();
@@ -797,19 +779,19 @@ ownerRouter.post("/service-categories/import", requireCafePermission("services",
     return headers.findIndex(h => keywords.some(k => h.includes(k)));
   };
 
-  const catIdx = findHeaderIdx("category");
+  const catIdx = headers.findIndex((h) => h.includes("category") && !h.includes("sub"));
   const subIdx = findHeaderIdx("subcategory");
-  const nameIdx = findHeaderIdx("servicename", "name", "service");
+  const nameIdx = findHeaderIdx("itemname", "servicename", "name", "service");
   const priceIdx = findHeaderIdx("price", "mrp", "rate");
-  const durationIdx = findHeaderIdx("durationmin", "duration", "time");
+  const durationIdx = findHeaderIdx("preptimemin", "durationmin", "duration", "time");
   const taxIdx = findHeaderIdx("taxrate", "tax");
   const commIdx = findHeaderIdx("commissionpct", "commission");
   const genderIdx = findHeaderIdx("gender");
   const descIdx = findHeaderIdx("description", "desc");
-  const onlineIdx = findHeaderIdx("onlinebooking", "online");
+  const onlineIdx = findHeaderIdx("onlineorder", "onlinebooking", "online");
 
   if (catIdx === -1 || nameIdx === -1 || priceIdx === -1) {
-    return res.status(400).json({ message: "File must contain Category, ServiceName, and Price columns" });
+    return res.status(400).json({ message: "File must contain Category, ItemName, and Price columns" });
   }
 
   let successCount = 0;
@@ -820,13 +802,13 @@ ownerRouter.post("/service-categories/import", requireCafePermission("services",
     const row = lines[i];
     if (row.length === 0) continue;
 
-    const categoryName = row[catIdx];
-    const serviceName = row[nameIdx];
+    const categoryName = String(row[catIdx] || "").trim();
+    const serviceName = String(row[nameIdx] || "").trim();
     const price = Number(row[priceIdx] || 0);
 
     if (!categoryName || !serviceName) {
       errorCount++;
-      errors.push(`Row ${i + 1}: Category name and Service name are required`);
+      errors.push(`Row ${i + 1}: Category and ItemName are required`);
       continue;
     }
 
@@ -841,7 +823,7 @@ ownerRouter.post("/service-categories/import", requireCafePermission("services",
         });
       }
 
-      const subcategoryName = subIdx !== -1 ? row[subIdx] : null;
+      const subcategoryName = subIdx !== -1 ? String(row[subIdx] || "").trim() : "";
       let targetCategoryId = parentCategory.id;
 
       if (subcategoryName) {
@@ -857,9 +839,12 @@ ownerRouter.post("/service-categories/import", requireCafePermission("services",
         targetCategoryId = subCategory.id;
       }
 
-      const durationMin = durationIdx !== -1 ? Number(row[durationIdx] || 30) : 30;
-      const taxRate = taxIdx !== -1 ? Number(row[taxIdx] || 0) : null;
-      const commissionPct = commIdx !== -1 ? Number(row[commIdx] || 0) : null;
+      const durationMin = durationIdx !== -1 ? Math.max(1, Number(row[durationIdx] || 5)) : 5;
+      const taxRate = taxIdx !== -1 && row[taxIdx] !== "" ? Number(row[taxIdx] || 0) : null;
+      const commissionPct = commIdx !== -1 && row[commIdx] !== "" ? Number(row[commIdx] || 0) : null;
+      const description = descIdx !== -1 && row[descIdx] ? String(row[descIdx]).trim() : null;
+      const onlineRaw = onlineIdx !== -1 ? String(row[onlineIdx] || "").trim().toUpperCase() : "";
+      const onlineBookingEnabled = onlineRaw ? ["YES", "TRUE", "1", "Y"].includes(onlineRaw) : true;
 
       const existingService = await prisma.service.findFirst({
         where: { cafeId: req.cafeId, name: serviceName, categoryId: targetCategoryId, isActive: true }
@@ -868,12 +853,16 @@ ownerRouter.post("/service-categories/import", requireCafePermission("services",
       if (existingService) {
         await prisma.service.update({
           where: { id: existingService.id },
-          data: {
-            price,
-            durationMin,
-            taxRate,
-            commissionPct
-          }
+          data: existingService.isGlobal
+            ? { price }
+            : {
+                price,
+                durationMin,
+                taxRate,
+                commissionPct,
+                ...(description !== null ? { description } : {}),
+                onlineBookingEnabled
+              }
         });
       } else {
         await prisma.service.create({
@@ -885,6 +874,8 @@ ownerRouter.post("/service-categories/import", requireCafePermission("services",
             durationMin,
             taxRate,
             commissionPct,
+            description,
+            onlineBookingEnabled,
             branchId: req.body.branchId || null
           }
         });
@@ -2444,13 +2435,13 @@ ownerRouter.post("/support-tickets", requireCafePermission("support", "create"),
         details: "Ticket created by cafe"
       }
     });
-    if (req.body.description) {
+    if (req.body.description || attachmentUrl) {
       await tx.supportTicketMessage.create({
         data: {
           ticketId: ticket.id,
           authorType: "CAFE",
           authorName: req.user.name,
-          message: req.body.description,
+          message: req.body.description || "Attachment shared",
           attachmentUrl: attachmentUrl || null
         }
       });
