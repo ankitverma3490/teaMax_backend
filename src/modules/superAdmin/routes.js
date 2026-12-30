@@ -10,6 +10,7 @@ import { convertDemoToPaid, sendTrialReminder } from "../../lib/subscriptionLife
 import { runExpiredDemoCleanup } from "../../lib/trialCleanup.js";
 import { asyncHandler } from "../../lib/async-handler.js";
 import { createAuditLog } from "../../lib/phase4.js";
+import { syncGlobalMenuToCafe, syncGlobalMenuToAllCafes } from "../../lib/globalMenuSync.js";
 
 export const superAdminRouter = Router();
 
@@ -39,6 +40,12 @@ const resolveSuperAdminPermission = (method, path) => {
     if (method === "GET") return ["support", "view"];
     if (path.includes("/messages")) return ["support", "reply"];
     return ["support", "status"];
+  }
+  if (path.startsWith("/global-menu")) {
+    if (method === "GET") return ["menu", "view"];
+    if (method === "DELETE") return ["menu", "delete"];
+    if (method === "POST") return ["menu", "create"];
+    return ["menu", "edit"];
   }
   if (path.startsWith("/settings")) {
     return method === "GET" ? ["platformSettings", "view"] : ["platformSettings", "edit"];
@@ -169,7 +176,7 @@ superAdminRouter.post("/cafes", validate(schemas.cafe), asyncHandler(async (req,
       }
     });
 
-    await tx.branch.create({
+    const defaultBranch = await tx.branch.create({
       data: {
         cafeId: createdCafe.id,
         name: "Main Outlet",
@@ -178,6 +185,8 @@ superAdminRouter.post("/cafes", validate(schemas.cafe), asyncHandler(async (req,
         isActive: true
       }
     });
+
+    await syncGlobalMenuToCafe(tx, createdCafe.id, defaultBranch.id);
 
     if (normalizedOwnerEmail && ownerName && ownerPassword) {
       const owner = await tx.user.create({
@@ -800,4 +809,171 @@ superAdminRouter.get("/audit-logs", asyncHandler(async (req, res) => {
     .slice(0, 30);
 
   res.json(logs);
+}));
+
+// ============================================================
+// GLOBAL POS MENU (FRANCHISE MASTER CATALOG)
+// ============================================================
+
+superAdminRouter.get("/global-menu", asyncHandler(async (_req, res) => {
+  const categories = await prisma.globalMenuCategory.findMany({
+    where: { isActive: true, parentId: null },
+    include: {
+      children: {
+        where: { isActive: true },
+        include: {
+          items: { where: { isActive: true }, orderBy: [{ position: "asc" }, { createdAt: "asc" }] }
+        },
+        orderBy: [{ position: "asc" }, { createdAt: "asc" }]
+      },
+      items: { where: { isActive: true }, orderBy: [{ position: "asc" }, { createdAt: "asc" }] }
+    },
+    orderBy: [{ position: "asc" }, { createdAt: "asc" }]
+  });
+  res.json({ categories });
+}));
+
+superAdminRouter.post("/global-menu/categories", asyncHandler(async (req, res) => {
+  const name = String(req.body?.name || "").trim();
+  const parentId = req.body?.parentId ? String(req.body.parentId).trim() : null;
+  if (name.length < 2) {
+    return res.status(400).json({ message: "Category name must be at least 2 characters" });
+  }
+  const duplicate = await prisma.globalMenuCategory.findFirst({
+    where: { name: { equals: name, mode: "insensitive" }, parentId, isActive: true }
+  });
+  if (duplicate) {
+    return res.status(409).json({ message: "A global category with this name already exists" });
+  }
+  const created = await prisma.globalMenuCategory.create({
+    data: {
+      name,
+      parentId,
+      position: Number(req.body?.position || 0),
+      isActive: true
+    },
+    include: { children: true, items: true }
+  });
+  res.status(201).json(created);
+}));
+
+superAdminRouter.patch("/global-menu/categories/:id", asyncHandler(async (req, res) => {
+  const existing = await prisma.globalMenuCategory.findUnique({ where: { id: req.params.id } });
+  if (!existing) return res.status(404).json({ message: "Global category not found" });
+  const data = {};
+  if (req.body?.name !== undefined) {
+    const name = String(req.body.name || "").trim();
+    if (name.length < 2) return res.status(400).json({ message: "Category name must be at least 2 characters" });
+    data.name = name;
+  }
+  if (req.body?.position !== undefined) data.position = Number(req.body.position || 0);
+  if (req.body?.isActive !== undefined) data.isActive = Boolean(req.body.isActive);
+  const updated = await prisma.globalMenuCategory.update({
+    where: { id: req.params.id },
+    data
+  });
+  res.json(updated);
+}));
+
+superAdminRouter.delete("/global-menu/categories/:id", asyncHandler(async (req, res) => {
+  const existing = await prisma.globalMenuCategory.findUnique({
+    where: { id: req.params.id },
+    include: { children: { select: { id: true } } }
+  });
+  if (!existing) return res.status(404).json({ message: "Global category not found" });
+  const childIds = (existing.children || []).map((c) => c.id);
+  const allIds = [existing.id, ...childIds];
+  await prisma.$transaction([
+    prisma.globalMenuItem.updateMany({ where: { categoryId: { in: allIds } }, data: { isActive: false } }),
+    prisma.globalMenuCategory.updateMany({ where: { id: { in: allIds } }, data: { isActive: false } })
+  ]);
+  res.json({ id: req.params.id, archived: true });
+}));
+
+superAdminRouter.post("/global-menu/items", asyncHandler(async (req, res) => {
+  const name = String(req.body?.name || "").trim();
+  const categoryId = req.body?.categoryId ? String(req.body.categoryId).trim() : null;
+  if (name.length < 2) {
+    return res.status(400).json({ message: "Item name must be at least 2 characters" });
+  }
+  const price = toAmount(req.body?.price);
+  if (price < 0) return res.status(400).json({ message: "Price must be 0 or greater" });
+  const created = await prisma.globalMenuItem.create({
+    data: {
+      name,
+      categoryId,
+      price,
+      salePrice: req.body?.salePrice != null && req.body.salePrice !== "" ? toAmount(req.body.salePrice) : null,
+      durationMin: Math.max(1, Number(req.body?.durationMin || 5)),
+      taxRate: req.body?.taxRate != null && req.body.taxRate !== "" ? toAmount(req.body.taxRate) : null,
+      description: req.body?.description ?? null,
+      imageUrl: req.body?.imageUrl || null,
+      serviceTag: req.body?.serviceTag || null,
+      position: Number(req.body?.position || 0),
+      isFeatured: Boolean(req.body?.isFeatured),
+      isPopular: Boolean(req.body?.isPopular),
+      isActive: true
+    }
+  });
+  res.status(201).json(created);
+}));
+
+superAdminRouter.patch("/global-menu/items/:id", asyncHandler(async (req, res) => {
+  const existing = await prisma.globalMenuItem.findUnique({ where: { id: req.params.id } });
+  if (!existing) return res.status(404).json({ message: "Global menu item not found" });
+  const data = {};
+  if (req.body?.name !== undefined) {
+    const name = String(req.body.name || "").trim();
+    if (name.length < 2) return res.status(400).json({ message: "Item name must be at least 2 characters" });
+    data.name = name;
+  }
+  if (req.body?.categoryId !== undefined) data.categoryId = req.body.categoryId || null;
+  if (req.body?.price !== undefined) data.price = toAmount(req.body.price);
+  if (req.body?.salePrice !== undefined) {
+    data.salePrice = req.body.salePrice != null && req.body.salePrice !== "" ? toAmount(req.body.salePrice) : null;
+  }
+  if (req.body?.durationMin !== undefined) data.durationMin = Math.max(1, Number(req.body.durationMin || 5));
+  if (req.body?.taxRate !== undefined) {
+    data.taxRate = req.body.taxRate != null && req.body.taxRate !== "" ? toAmount(req.body.taxRate) : null;
+  }
+  if (req.body?.description !== undefined) data.description = req.body.description;
+  if (req.body?.imageUrl !== undefined) data.imageUrl = req.body.imageUrl || null;
+  if (req.body?.serviceTag !== undefined) data.serviceTag = req.body.serviceTag || null;
+  if (req.body?.position !== undefined) data.position = Number(req.body.position || 0);
+  if (req.body?.isFeatured !== undefined) data.isFeatured = Boolean(req.body.isFeatured);
+  if (req.body?.isPopular !== undefined) data.isPopular = Boolean(req.body.isPopular);
+  if (req.body?.isActive !== undefined) data.isActive = Boolean(req.body.isActive);
+  const updated = await prisma.globalMenuItem.update({
+    where: { id: req.params.id },
+    data
+  });
+  res.json(updated);
+}));
+
+superAdminRouter.delete("/global-menu/items/:id", asyncHandler(async (req, res) => {
+  const existing = await prisma.globalMenuItem.findUnique({ where: { id: req.params.id } });
+  if (!existing) return res.status(404).json({ message: "Global menu item not found" });
+  await prisma.globalMenuItem.update({ where: { id: req.params.id }, data: { isActive: false } });
+  res.json({ id: req.params.id, archived: true });
+}));
+
+superAdminRouter.post("/global-menu/sync-all", asyncHandler(async (_req, res) => {
+  const summary = await syncGlobalMenuToAllCafes(prisma);
+  res.json({
+    message: `Synced Global Menu across ${summary.cafesSynced} outlet(s)`,
+    ...summary
+  });
+}));
+
+superAdminRouter.post("/global-menu/sync/:cafeId", asyncHandler(async (req, res) => {
+  const cafe = await prisma.cafe.findUnique({
+    where: { id: req.params.cafeId },
+    include: { branches: { where: { isActive: true }, orderBy: { createdAt: "asc" }, take: 1 } }
+  });
+  if (!cafe) return res.status(404).json({ message: "Cafe not found" });
+  const summary = await syncGlobalMenuToCafe(prisma, cafe.id, cafe.branches?.[0]?.id || null);
+  res.json({
+    message: `Synced Global Menu to ${cafe.name}`,
+    ...summary
+  });
 }));

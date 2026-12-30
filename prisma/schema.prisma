@@ -544,6 +544,8 @@ model ServiceCategory {
   branchId                 String?
   name                     String
   parentId                 String?
+  isGlobal                 Boolean                  @default(false)
+  globalCategoryId         String?
   isActive                 Boolean                  @default(true)
   createdAt                DateTime                 @default(now())
   cafe                    Cafe                    @relation(fields: [cafeId], references: [id])
@@ -578,6 +580,8 @@ model Service {
   serviceTag             String?
   serviceRemainderDays   Int                      @default(0)
   imageUrl               String?
+  isGlobal               Boolean                  @default(false)
+  globalItemId           String?
   createdAt              DateTime                 @default(now())
   cafe                  Cafe                    @relation(fields: [cafeId], references: [id])
   branch                 Branch?                  @relation(fields: [branchId], references: [id])
@@ -2589,4 +2593,49 @@ model FranchiseOpportunity {
   @@index([state])
   @@index([status])
   @@map("franchise_opportunities")
+}
+
+// ============================================================
+// GLOBAL POS MENU (FRANCHISE HQ MASTER CATALOG)
+// ============================================================
+
+model GlobalMenuCategory {
+  id        String               @id @default(cuid())
+  name      String
+  parentId  String?
+  position  Int                  @default(0)
+  isActive  Boolean              @default(true)
+  createdAt DateTime             @default(now())
+  updatedAt DateTime             @updatedAt
+  parent    GlobalMenuCategory?  @relation("GlobalCategoryTree", fields: [parentId], references: [id])
+  children  GlobalMenuCategory[] @relation("GlobalCategoryTree")
+  items     GlobalMenuItem[]
+
+  @@index([parentId])
+  @@index([isActive])
+  @@map("global_menu_categories")
+}
+
+model GlobalMenuItem {
+  id          String              @id @default(cuid())
+  categoryId  String?
+  name        String
+  price       Decimal             @db.Decimal(10, 2)
+  salePrice   Decimal?            @db.Decimal(10, 2)
+  durationMin Int                 @default(5)
+  taxRate     Decimal?            @db.Decimal(5, 2)
+  description Json?
+  imageUrl    String?
+  serviceTag  String?
+  position    Int                 @default(0)
+  isFeatured  Boolean             @default(false)
+  isPopular   Boolean             @default(false)
+  isActive    Boolean             @default(true)
+  createdAt   DateTime            @default(now())
+  updatedAt   DateTime            @updatedAt
+  category    GlobalMenuCategory? @relation(fields: [categoryId], references: [id])
+
+  @@index([categoryId])
+  @@index([isActive])
+  @@map("global_menu_items")
 }

@@ -926,11 +926,13 @@ ownerRouter.post("/service-categories", requireCafePermission("services", "creat
 ownerRouter.patch("/service-categories/:id", requireCafePermission("services", "edit"), validate(schemas.serviceCategory), async (req, res) => {
   const row = await findScoped("serviceCategory", req.cafeId, req.params.id);
   if (!row) return res.status(404).json({ message: "Service category not found" });
+  if (row.isGlobal) return res.status(403).json({ message: "Global menu categories are managed by TeaMax HQ and cannot be modified." });
   res.json(await prisma.serviceCategory.update({ where: { id: req.params.id }, data: req.body }));
 });
 ownerRouter.patch("/service-categories/:id/archive", requireCafePermission("services", "delete"), async (req, res) => {
   const row = await findScoped("serviceCategory", req.cafeId, req.params.id);
   if (!row) return res.status(404).json({ message: "Service category not found" });
+  if (row.isGlobal) return res.status(403).json({ message: "Global menu categories cannot be deleted by an outlet." });
   res.json(await prisma.serviceCategory.update({ where: { id: req.params.id }, data: { isActive: false } }));
 });
 
@@ -981,6 +983,21 @@ ownerRouter.post("/services", requireCafePermission("services", "create"), valid
 ownerRouter.patch("/services/:id", requireCafePermission("services", "edit"), validate(schemas.service), async (req, res) => {
   const row = await findScoped("service", req.cafeId, req.params.id);
   if (!row) return res.status(404).json({ message: "Service not found" });
+  if (row.isGlobal) {
+    const nextPrice = toAmount(req.body.price);
+    const nextSalePrice = req.body.salePrice !== undefined
+      ? (req.body.salePrice != null && req.body.salePrice !== "" ? toAmount(req.body.salePrice) : null)
+      : row.salePrice;
+    const updated = await prisma.service.update({
+      where: { id: req.params.id },
+      data: {
+        price: nextPrice,
+        salePrice: nextSalePrice
+      },
+      include: { branch: true, category: true, consumables: { include: { product: true } }, taxes: true }
+    });
+    return res.json(updated);
+  }
   const branchId = normalizeBranchId(req.body.branchId);
   if (branchId) await ensureBranch(req.cafeId, branchId);
   const { gender, consumables, taxes: serviceTaxes, ...updateData } = req.body;
@@ -1024,6 +1041,7 @@ ownerRouter.patch("/services/:id", requireCafePermission("services", "edit"), va
 ownerRouter.patch("/services/:id/archive", requireCafePermission("services", "delete"), async (req, res) => {
   const row = await findScoped("service", req.cafeId, req.params.id);
   if (!row) return res.status(404).json({ message: "Service not found" });
+  if (row.isGlobal) return res.status(403).json({ message: "Global menu items cannot be deleted by an outlet." });
   res.json(await prisma.service.update({ where: { id: req.params.id }, data: { isActive: false } }));
 });
 
