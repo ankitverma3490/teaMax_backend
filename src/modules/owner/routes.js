@@ -1665,12 +1665,46 @@ ownerRouter.get("/customers", requireCafePermission("customers", "view"), async 
   });
   res.json({ data: mapped, total });
 });
+ownerRouter.post("/customers/walk-in", async (req, res) => {
+  const customName = String(req.body?.name || "").trim();
+  const targetName = customName || "Walk-In Guest";
+  if (!customName) {
+    const existing = await prisma.customer.findFirst({
+      where: {
+        cafeId: req.cafeId,
+        OR: [
+          { name: { equals: "Walk-In Guest", mode: "insensitive" }, source: "WALK_IN" },
+          { name: { equals: "Walk-In Guest", mode: "insensitive" }, phone: "WALK-IN" }
+        ]
+      }
+    });
+    if (existing) return res.json(existing);
+  }
+  const walkIn = await prisma.customer.create({
+    data: {
+      cafeId: req.cafeId,
+      branchId: req.body?.branchId || null,
+      name: targetName,
+      phone: "WALK-IN",
+      source: "WALK_IN",
+      notes: req.body?.notes ? String(req.body.notes).trim() : "Walk-in counter billing (no phone)"
+    }
+  });
+  res.status(201).json(walkIn);
+});
 ownerRouter.post("/customers", requireCafePermission("customers", "create"), validate(schemas.customer), async (req, res) => {
-  const duplicate = await prisma.customer.findFirst({ where: { cafeId: req.cafeId, phone: req.body.phone } });
-  if (duplicate) return res.status(400).json({ message: "Customer with this phone already exists in this cafe" });
+  const hasPhone = Boolean(req.body.phone && String(req.body.phone).trim() && String(req.body.phone).trim().toUpperCase() !== "WALK-IN");
+  if (hasPhone) {
+    const duplicate = await prisma.customer.findFirst({ where: { cafeId: req.cafeId, phone: req.body.phone } });
+    if (duplicate) return res.status(400).json({ message: "Customer with this phone already exists in this cafe" });
+  }
   if (req.body.branchId) await ensureBranch(req.cafeId, req.body.branchId);
   const customer = await prisma.customer.create({
-    data: buildCustomerData(req.body, req.cafeId)
+    data: buildCustomerData({
+      ...req.body,
+      phone: hasPhone ? req.body.phone : "WALK-IN",
+      source: hasPhone ? req.body.source : (req.body.source || "WALK_IN")
+    }, req.cafeId)
   });
 
   res.status(201).json(customer);

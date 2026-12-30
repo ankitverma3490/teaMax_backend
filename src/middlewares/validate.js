@@ -147,13 +147,24 @@ const isValidPhone = (value) => {
   const raw = String(value ?? "").trim();
   if (!raw) return false;
   const digits = raw.replace(/\D/g, "");
-  return digits.length >= 10 && digits.length <= 15;
+  if (digits.length < 10 || digits.length > 15) return false;
+  if (/^(\d)\1+$/.test(digits)) return false;
+  let localIndian = null;
+  if (digits.length === 10) localIndian = digits;
+  else if (digits.length === 11 && digits.startsWith("0")) localIndian = digits.slice(1);
+  else if (digits.length === 12 && digits.startsWith("91")) localIndian = digits.slice(2);
+  else if (digits.length === 14 && digits.startsWith("0091")) localIndian = digits.slice(4);
+  if (localIndian !== null) {
+    if (/^(\d)\1{9}$/.test(localIndian)) return false;
+    return /^[6-9]\d{9}$/.test(localIndian);
+  }
+  return true;
 };
 const indianPhoneSchema = z.string().trim()
-  .refine((value) => isValidPhone(value), "Enter a valid phone number (10-15 digits)");
+  .refine((value) => isValidPhone(value), "Enter a valid 10-digit mobile number starting with 6-9");
 const requiredIndianPhoneSchema = z.string().trim()
-  .min(5, "Phone must be at least 5 characters")
-  .refine((value) => isValidPhone(value), "Enter a valid phone number (10-15 digits)");
+  .min(10, "Enter a valid 10-digit mobile number")
+  .refine((value) => isValidPhone(value), "Enter a valid 10-digit mobile number starting with 6-9");
 const optionalIndianPhoneSchema = z.union([z.literal(""), indianPhoneSchema]).optional()
   .transform((value) => value || undefined);
 const vendorPhoneSchema = z.string().trim().refine(
@@ -354,7 +365,7 @@ export const schemas = {
   customer: z.object({
     body: z.object({
       name: z.string().trim().min(1).max(200),
-      phone: requiredIndianPhoneSchema,
+      phone: optionalIndianPhoneSchema,
       email: optionalEmailLike,
       branchId: z.string().optional(),
       gender: z.enum(["MALE", "FEMALE", "OTHER", "PREFER_NOT_TO_SAY"]).optional().or(z.literal("")),
