@@ -466,9 +466,16 @@ export const registerReferralRoutes = (ownerRouter) => {
           }));
         } else {
           const enrichedDrafts = await Promise.all((itemDrafts || []).map(async (item) => {
-            if (item.type === "service" && item.serviceId && !item.categoryId) {
-              const svc = await prisma.service.findUnique({ where: { id: item.serviceId }, select: { categoryId: true } });
-              return { ...item, categoryId: svc?.categoryId || null };
+            if (item.type === "service" && item.serviceId) {
+              const svc = await prisma.service.findUnique({
+                where: { id: item.serviceId },
+                select: { categoryId: true, category: { select: { parentId: true } } }
+              });
+              return {
+                ...item,
+                categoryId: item.categoryId || svc?.categoryId || null,
+                parentCategoryId: svc?.category?.parentId || null
+              };
             }
             return item;
           }));
@@ -477,8 +484,11 @@ export const registerReferralRoutes = (ownerRouter) => {
             let isEligible = false;
             if (item.type === "service" && item.serviceId) {
               isEligible = eligibleServiceIds.includes(item.serviceId);
-              if (!isEligible && hasCategoryScope && item.categoryId) {
-                isEligible = eligibleCategoryIds.includes(item.categoryId);
+              if (!isEligible && hasCategoryScope) {
+                isEligible = Boolean(
+                  (item.categoryId && eligibleCategoryIds.includes(item.categoryId)) ||
+                  (item.parentCategoryId && eligibleCategoryIds.includes(item.parentCategoryId))
+                );
               }
             }
             return {
@@ -514,6 +524,10 @@ export const registerReferralRoutes = (ownerRouter) => {
               totalPartnerCredits += credits;
             }
           }
+        }
+
+        if (!isGlobal && totalEligibleAmount === 0) {
+          return res.status(400).json({ message: `No items in your cart are eligible for coupon ${coupon.code}.` });
         }
 
         if (coupon.minBillAmount != null && totalEligibleAmount < toNumber(coupon.minBillAmount)) {

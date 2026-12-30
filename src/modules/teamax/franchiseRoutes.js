@@ -358,9 +358,20 @@ cmsTeamRouter.get("/", requireAdminPermission("team", "view"), async (_req, res)
   return sendSuccess(res, users.map(formatTeamUser));
 });
 
+const isActorSuperAdmin = (req) => {
+  if (req.user?.systemRole === "SUPER_ADMIN") return true;
+  const r = String(req.user?.adminRole || "").toUpperCase().trim();
+  return r === "SUPER_ADMIN" || r === "SUPER ADMINISTRATOR";
+};
+const isPrivilegedAdminRole = (role) => {
+  const r = String(role || "").toUpperCase().trim();
+  return r === "SUPER_ADMIN" || r === "SUPER ADMINISTRATOR" || r === "ADMIN";
+};
+const isTeamUserRecord = (user) => Boolean(user && (user.systemRole === "SUPER_ADMIN" || user.adminRole !== null));
+
 cmsTeamRouter.get("/:id", requireAdminPermission("team", "view"), async (req, res) => {
   const user = await prisma.user.findUnique({ where: { id: req.params.id } });
-  if (!user) return res.status(404).json({ success: false, message: "Team member not found" });
+  if (!isTeamUserRecord(user)) return res.status(404).json({ success: false, message: "Team member not found" });
   return sendSuccess(res, formatTeamUser(user));
 });
 
@@ -369,7 +380,10 @@ cmsTeamRouter.post("/", requireAdminPermission("team", "create"), async (req, re
   if (!name?.trim() || !email?.trim()) {
     return res.status(400).json({ success: false, message: "name and email are required" });
   }
-  const normalizedRole = String(role || "STAFF").toUpperCase();
+  const normalizedRole = String(role || "STAFF").toUpperCase().trim();
+  if (isPrivilegedAdminRole(normalizedRole) && !isActorSuperAdmin(req)) {
+    return res.status(403).json({ success: false, message: "Only Super Administrators can assign SUPER_ADMIN or ADMIN roles" });
+  }
   const normalizedPermissions = normalizeAdminPermissions(permissions, normalizedRole);
   const passwordHash = await bcrypt.hash(String(password || "TeaMax@123"), 10);
   const created = await prisma.user.create({
@@ -391,33 +405,69 @@ cmsTeamRouter.post("/", requireAdminPermission("team", "create"), async (req, re
 });
 
 cmsTeamRouter.put("/:id", requireAdminPermission("team", "edit"), async (req, res) => {
+  const target = await prisma.user.findUnique({ where: { id: req.params.id } });
+  if (!isTeamUserRecord(target)) return res.status(404).json({ success: false, message: "Team member not found" });
+  const actorIsSuper = isActorSuperAdmin(req);
+  if (!actorIsSuper) {
+    if (req.params.id === req.user.id || req.params.id === req.user.userId) {
+      return res.status(403).json({ success: false, message: "You cannot modify your own role or permissions" });
+    }
+    if (target.systemRole === "SUPER_ADMIN" || isPrivilegedAdminRole(target.adminRole)) {
+      return res.status(403).json({ success: false, message: "Only Super Administrators can modify Super Admin or Admin accounts" });
+    }
+  }
+
   const { name, email, password, role, phone, avatar, department, designation, permissions, status } = req.body || {};
   const data = {};
   if (name !== undefined) data.name = String(name).trim();
   if (email !== undefined) data.email = String(email).trim().toLowerCase();
   if (password) data.passwordHash = await bcrypt.hash(String(password), 10);
+  let effectiveRole = target.adminRole || "STAFF";
   if (role !== undefined) {
-    const normalizedRole = String(role).toUpperCase();
+    const normalizedRole = String(role).toUpperCase().trim();
+    if (isPrivilegedAdminRole(normalizedRole) && !actorIsSuper) {
+      return res.status(403).json({ success: false, message: "Only Super Administrators can assign SUPER_ADMIN or ADMIN roles" });
+    }
+    effectiveRole = normalizedRole;
     data.adminRole = normalizedRole;
-    if (normalizedRole === "SUPER_ADMIN") data.systemRole = "SUPER_ADMIN";
+    data.systemRole = normalizedRole === "SUPER_ADMIN" ? "SUPER_ADMIN" : "CAFE_USER";
   }
   if (phone !== undefined) data.phone = phone || null;
   if (avatar !== undefined) data.avatar = avatar || null;
   if (department !== undefined) data.department = department || null;
   if (designation !== undefined) data.designation = designation || null;
-  if (permissions !== undefined) data.adminPermissions = normalizeAdminPermissions(permissions, role || "STAFF");
+  if (permissions !== undefined) data.adminPermissions = normalizeAdminPermissions(permissions, effectiveRole);
   if (status !== undefined) data.isActive = status !== "inactive";
   const updated = await prisma.user.update({ where: { id: req.params.id }, data });
   return sendSuccess(res, formatTeamUser(updated), "Team member updated");
 });
 
 cmsTeamRouter.patch("/:id/status", requireAdminPermission("team", "edit"), async (req, res) => {
+  const target = await prisma.user.findUnique({ where: { id: req.params.id } });
+  if (!isTeamUserRecord(target)) return res.status(404).json({ success: false, message: "Team member not found" });
+  const actorIsSuper = isActorSuperAdmin(req);
+  if (!actorIsSuper) {
+    if (req.params.id === req.user.id || req.params.id === req.user.userId) {
+      return res.status(403).json({ success: false, message: "You cannot change your own active status" });
+    }
+    if (target.systemRole === "SUPER_ADMIN" || isPrivilegedAdminRole(target.adminRole)) {
+      return res.status(403).json({ success: false, message: "Only Super Administrators can update Super Admin or Admin status" });
+    }
+  }
   const isActive = req.body?.status !== "inactive";
   const updated = await prisma.user.update({ where: { id: req.params.id }, data: { isActive } });
   return sendSuccess(res, formatTeamUser(updated), "Status updated");
 });
 
 cmsTeamRouter.delete("/:id", requireAdminPermission("team", "delete"), async (req, res) => {
+  const target = await prisma.user.findUnique({ where: { id: req.params.id } });
+  if (!isTeamUserRecord(target)) return res.status(404).json({ success: false, message: "Team member not found" });
+  if (req.params.id === req.user.id || req.params.id === req.user.userId) {
+    return res.status(403).json({ success: false, message: "You cannot delete your own account" });
+  }
+  if (!isActorSuperAdmin(req) && (target.systemRole === "SUPER_ADMIN" || isPrivilegedAdminRole(target.adminRole))) {
+    return res.status(403).json({ success: false, message: "Only Super Administrators can delete Super Admin or Admin accounts" });
+  }
   await prisma.user.delete({ where: { id: req.params.id } });
   return sendSuccess(res, { id: req.params.id }, "Team member deleted");
 });
@@ -485,6 +535,9 @@ cmsUploadRouter.post("/images", requireCmsAuth, memoryUpload.array("files", 12),
 });
 
 cmsUploadRouter.delete("/", requireCmsAuth, async (req, res) => {
+  if (req.user?.systemRole !== "SUPER_ADMIN" && !req.user?.adminRole) {
+    return res.status(403).json({ success: false, message: "Forbidden: admin access required to delete uploaded assets" });
+  }
   const publicId = req.body?.publicId || req.query?.publicId;
   if (!publicId) return res.status(400).json({ success: false, message: "publicId is required" });
   await deleteCloudinaryImage(String(publicId));

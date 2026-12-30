@@ -1674,7 +1674,7 @@ ownerRouter.get("/customers", requireCafePermission("customers", "view"), async 
   });
   res.json({ data: mapped, total });
 });
-ownerRouter.post("/customers/walk-in", async (req, res) => {
+ownerRouter.post("/customers/walk-in", requireCafePermission("customers", "create"), async (req, res) => {
   const customName = String(req.body?.name || "").trim();
   const targetName = customName || "Walk-In Guest";
   if (!customName) {
@@ -2149,8 +2149,11 @@ const stripDeletePerms = (perms) => {
   for (const [k, v] of Object.entries(perms)) { out[k] = Array.isArray(v) ? v.filter((a) => a !== "delete") : v; }
   return out;
 };
+const isCafeOwnerOrSuper = (user) =>
+  user?.systemRole === "SUPER_ADMIN" || user?.cafeRole === "CAFE_OWNER";
+
 ownerRouter.post("/custom-roles", requireCafePermission("staff", "create"), validate(schemas.customRole), async (req, res) => {
-  if (req.user.cafeRole === "MANAGER") {
+  if (!isCafeOwnerOrSuper(req.user)) {
     return res.status(403).json({ message: "Roles and permissions management is restricted to the Cafe Owner" });
   }
   const existing = await prisma.customRole.findFirst({ where: { cafeId: req.cafeId, name: req.body.name } });
@@ -2160,7 +2163,7 @@ ownerRouter.post("/custom-roles", requireCafePermission("staff", "create"), vali
   }));
 });
 ownerRouter.patch("/custom-roles/:id", requireCafePermission("staff", "edit"), validate(schemas.customRole), async (req, res) => {
-  if (req.user.cafeRole === "MANAGER") {
+  if (!isCafeOwnerOrSuper(req.user)) {
     return res.status(403).json({ message: "Roles and permissions management is restricted to the Cafe Owner" });
   }
   const role = await prisma.customRole.findFirst({ where: { id: req.params.id, cafeId: req.cafeId } });
@@ -2178,21 +2181,25 @@ ownerRouter.patch("/custom-roles/:id", requireCafePermission("staff", "edit"), v
   res.json(updatedRole);
 });
 ownerRouter.post("/users", requireCafePermission("staff", "create"), validate(schemas.ownerUser), async (req, res) => {
-  if (req.user.cafeRole === "MANAGER") {
-    if (!req.user.branchId) {
-      return res.status(403).json({ message: "Manager must have an assigned branch to add staff" });
+  if (!isCafeOwnerOrSuper(req.user)) {
+    if (req.body.cafeRole === "CAFE_OWNER") {
+      return res.status(403).json({ message: "Only Cafe Owners can create another Cafe Owner" });
     }
-    req.body.branchId = req.user.branchId;
+    if (req.user.branchId) {
+      req.body.branchId = req.user.branchId;
+    }
   }
   const result = await createLoginUserForSalon(req.cafeId, req.body);
   res.status(result.status).json(result.body);
 });
 ownerRouter.post("/staff-users", requireCafePermission("staff", "create"), validate(schemas.ownerUser), async (req, res) => {
-  if (req.user.cafeRole === "MANAGER") {
-    if (!req.user.branchId) {
-      return res.status(403).json({ message: "Manager must have an assigned branch to add staff" });
+  if (!isCafeOwnerOrSuper(req.user)) {
+    if (req.body.cafeRole === "CAFE_OWNER") {
+      return res.status(403).json({ message: "Only Cafe Owners can create another Cafe Owner" });
     }
-    req.body.branchId = req.user.branchId;
+    if (req.user.branchId) {
+      req.body.branchId = req.user.branchId;
+    }
   }
   const result = await createLoginUserForSalon(req.cafeId, req.body);
   res.status(result.status).json(result.body);
@@ -2200,14 +2207,17 @@ ownerRouter.post("/staff-users", requireCafePermission("staff", "create"), valid
 ownerRouter.patch("/users/:id", requireCafePermission("staff", "edit"), validate(schemas.userMembershipUpdate), async (req, res) => {
   const row = await prisma.userCafe.findFirst({ where: { id: req.params.id, cafeId: req.cafeId } });
   if (!row) return res.status(404).json({ message: "User mapping not found" });
-  if (req.user.cafeRole === "MANAGER") {
-    if (!req.user.branchId || row.branchId !== req.user.branchId) {
-      return res.status(403).json({ message: "Managers can only edit staff in their own assigned branch" });
+  if (!isCafeOwnerOrSuper(req.user)) {
+    if (req.params.id === req.user.membershipId) {
+      return res.status(403).json({ message: "You cannot modify your own role or permissions" });
+    }
+    if (req.user.branchId && row.branchId && row.branchId !== req.user.branchId) {
+      return res.status(403).json({ message: "You can only edit staff in your own assigned branch" });
     }
     if (row.cafeRole === "CAFE_OWNER" || req.body.cafeRole === "CAFE_OWNER") {
-      return res.status(403).json({ message: "Managers cannot modify Cafe Owner accounts" });
+      return res.status(403).json({ message: "Only Cafe Owners can modify or assign Cafe Owner accounts" });
     }
-    req.body.branchId = req.user.branchId;
+    if (req.user.branchId) req.body.branchId = req.user.branchId;
   }
   if (req.body.phone) {
     const dup = await prisma.userCafe.findFirst({ where: { cafeId: req.cafeId, phone: req.body.phone, NOT: { id: req.params.id }, isArchived: false } });
@@ -2307,6 +2317,18 @@ ownerRouter.patch("/users/:id", requireCafePermission("staff", "edit"), validate
 ownerRouter.patch("/staff-users/:id", requireCafePermission("staff", "edit"), validate(schemas.userMembershipUpdate), async (req, res) => {
   const row = await prisma.userCafe.findFirst({ where: { id: req.params.id, cafeId: req.cafeId } });
   if (!row) return res.status(404).json({ message: "Staff mapping not found" });
+  if (!isCafeOwnerOrSuper(req.user)) {
+    if (req.params.id === req.user.membershipId) {
+      return res.status(403).json({ message: "You cannot modify your own role or permissions" });
+    }
+    if (req.user.branchId && row.branchId && row.branchId !== req.user.branchId) {
+      return res.status(403).json({ message: "You can only edit staff in your own assigned branch" });
+    }
+    if (row.cafeRole === "CAFE_OWNER" || req.body.cafeRole === "CAFE_OWNER") {
+      return res.status(403).json({ message: "Only Cafe Owners can modify or assign Cafe Owner accounts" });
+    }
+    if (req.user.branchId) req.body.branchId = req.user.branchId;
+  }
   if (req.body.phone) {
     const dup = await prisma.userCafe.findFirst({ where: { cafeId: req.cafeId, phone: req.body.phone, NOT: { id: req.params.id }, isArchived: false } });
     if (dup) return res.status(400).json({ message: "Another staff member already uses this phone number" });
@@ -2355,7 +2377,7 @@ ownerRouter.patch("/staff-users/:id", requireCafePermission("staff", "edit"), va
   res.json(updated);
 });
 ownerRouter.get("/roles-permissions", requireCafePermission("staff", "view"), async (req, res) => {
-  if (req.user.cafeRole === "MANAGER") {
+  if (!isCafeOwnerOrSuper(req.user)) {
     return res.status(403).json({ message: "Roles and permissions management is restricted to the Cafe Owner" });
   }
   res.json(
@@ -2367,14 +2389,11 @@ ownerRouter.get("/roles-permissions", requireCafePermission("staff", "view"), as
   );
 });
 ownerRouter.post("/users/create-login", requireCafePermission("staff", "create"), validate(schemas.ownerUser), async (req, res) => {
-  if (req.user.cafeRole === "MANAGER") {
-    if (!req.user.branchId) {
-      return res.status(403).json({ message: "Manager must have an assigned branch to add staff" });
-    }
+  if (!isCafeOwnerOrSuper(req.user)) {
     if (req.body.cafeRole === "CAFE_OWNER") {
       req.body.cafeRole = "STAFF";
     }
-    req.body.branchId = req.user.branchId;
+    if (req.user.branchId) req.body.branchId = req.user.branchId;
   }
   const result = await createLoginUserForSalon(req.cafeId, req.body);
   res.status(result.status).json(result.body);
@@ -2382,9 +2401,12 @@ ownerRouter.post("/users/create-login", requireCafePermission("staff", "create")
 ownerRouter.patch("/users/:id/status", requireCafePermission("staff", "edit"), async (req, res) => {
   const row = await prisma.userCafe.findFirst({ where: { id: req.params.id, cafeId: req.cafeId }, include: { user: true } });
   if (!row) return res.status(404).json({ message: "User mapping not found" });
-  if (req.user.cafeRole === "MANAGER") {
-    if (row.cafeRole === "CAFE_OWNER" || (row.branchId && row.branchId !== req.user.branchId)) {
-      return res.status(403).json({ message: "Managers can only update staff status within their assigned branch" });
+  if (!isCafeOwnerOrSuper(req.user)) {
+    if (req.params.id === req.user.membershipId) {
+      return res.status(403).json({ message: "You cannot change your own active status" });
+    }
+    if (row.cafeRole === "CAFE_OWNER" || (req.user.branchId && row.branchId && row.branchId !== req.user.branchId)) {
+      return res.status(403).json({ message: "Only Cafe Owners can update this account's status" });
     }
   }
   res.json(await prisma.user.update({ where: { id: row.userId }, data: { isActive: Boolean(req.body.isActive) } }));

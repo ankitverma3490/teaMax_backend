@@ -64,6 +64,9 @@ const uploadToCloudinary = (fileBuffer, originalname) => {
 };
 
 uploadRouter.post("/", (req, res) => {
+  if (!req.user) {
+    return res.status(401).json({ message: "Authentication required" });
+  }
   upload.single("image")(req, res, async (err) => {
     if (err) {
       if (err.code === "LIMIT_FILE_SIZE") {

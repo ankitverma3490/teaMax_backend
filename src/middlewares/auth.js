@@ -4,34 +4,42 @@ import { defaultOwnerPermissions } from "../lib/permissions.js";
 
 export const authMiddleware = async (req, res, next) => {
   try {
-    const url = req.originalUrl || req.path || "";
-    const isAuthProtected = url.includes("/auth/me") || url.includes("/auth/profile") || url.includes("/auth/change-password");
+    const rawUrl = req.originalUrl || req.path || "";
+    const pathname = rawUrl.split("?")[0];
+    const isAuthProtected =
+      pathname.startsWith("/api/v1/auth/me") ||
+      pathname.startsWith("/api/v1/auth/profile") ||
+      pathname.startsWith("/api/v1/auth/change-password") ||
+      pathname.startsWith("/api/auth/me") ||
+      pathname.startsWith("/api/auth/profile") ||
+      pathname.startsWith("/api/auth/change-password");
     const isPublicCmsRoute =
-      url.startsWith("/api/franchise") ||
-      url.startsWith("/api/v1/franchise") ||
-      url.startsWith("/api/v1/enquiries/franchise") ||
+      (req.method === "POST" && (pathname === "/api/franchise/inquiry" || pathname === "/api/v1/franchise/inquiry")) ||
+      (req.method === "POST" && pathname === "/api/v1/enquiries/franchise") ||
       (req.method === "GET" && (
-        url.startsWith("/api/v1/categories") ||
-        url.startsWith("/api/v1/menu-items") ||
-        url.startsWith("/api/v1/centres") ||
-        url.startsWith("/api/v1/reviews") ||
-        url.startsWith("/api/v1/blogs") ||
-        url.startsWith("/api/v1/offers") ||
-        url.startsWith("/api/v1/settings") ||
-        url.startsWith("/api/v1/franchise-opportunities")
+        pathname.startsWith("/api/v1/categories") ||
+        pathname.startsWith("/api/v1/menu-items") ||
+        pathname.startsWith("/api/v1/centres") ||
+        pathname.startsWith("/api/v1/reviews") ||
+        pathname.startsWith("/api/v1/blogs") ||
+        pathname.startsWith("/api/v1/offers") ||
+        pathname.startsWith("/api/v1/settings") ||
+        pathname.startsWith("/api/v1/franchise-opportunities")
       )) ||
-      (req.method === "POST" && /^\/api\/v1\/franchise-opportunities\/[^/]+\/inquiries/.test(url)) ||
-      (req.method === "POST" && /^\/api\/v1\/centres\/[^/]+\/online-order/.test(url));
+      (req.method === "POST" && /^\/api\/v1\/franchise-opportunities\/[^/]+\/inquiries\/?$/.test(pathname)) ||
+      (req.method === "POST" && /^\/api\/v1\/centres\/[^/]+\/online-order\/?$/.test(pathname));
 
     if (
-      url === "/" ||
-      url.startsWith("/health") ||
-      url.startsWith("/api/health") ||
-      url.startsWith("/ready") ||
-      url.includes("/public") ||
-      (url.includes("/auth") && !isAuthProtected) ||
-      url.includes("/test-email") ||
-      url.includes("/uploads")
+      pathname === "/" ||
+      pathname.startsWith("/health") ||
+      pathname.startsWith("/api/health") ||
+      pathname.startsWith("/ready") ||
+      pathname.startsWith("/api/v1/public") ||
+      pathname.startsWith("/api/public") ||
+      pathname.startsWith("/uploads/") ||
+      pathname === "/api/v1/customer/login" ||
+      pathname === "/api/v1/customer/register" ||
+      ((pathname.startsWith("/api/v1/auth") || pathname.startsWith("/api/auth")) && !isAuthProtected)
     ) {
       return next();
     }
@@ -53,7 +61,7 @@ export const authMiddleware = async (req, res, next) => {
     if (!user || !user.isActive) return res.status(401).json({ message: "Invalid user" });
 
     const membership = decoded.cafeId
-      ? user.memberships.find((m) => m.cafeId === decoded.cafeId)
+      ? user.memberships.find((m) => m.cafeId === decoded.cafeId && !m.isArchived)
       : null;
     // Fix: customer profile must match the requested cafe (or any cafe if no cafeId in token).
     // Previous parenthesisation was ambiguous due to JS ternary precedence with `&&`.

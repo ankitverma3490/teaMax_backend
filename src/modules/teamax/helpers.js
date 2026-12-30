@@ -53,11 +53,20 @@ export const normalizeAdminPermissions = (raw, role = "STAFF") => {
   }
 
   // New object matrix format: { blogs: ["view", "create", "edit"], ... }
+  // Also tolerates boolean ({ blogs: true }) and action-object ({ blogs: { view: true } })
   if (typeof raw === "object") {
     const out = { dashboard: ["view"] };
     for (const [key, actions] of Object.entries(raw)) {
-      if (!ADMIN_PERMISSION_SCHEMA[key] || !Array.isArray(actions)) continue;
-      const valid = actions.filter((a) => ADMIN_PERMISSION_SCHEMA[key].includes(a));
+      if (!ADMIN_PERMISSION_SCHEMA[key]) continue;
+      let actionList = [];
+      if (Array.isArray(actions)) {
+        actionList = actions;
+      } else if (actions === true) {
+        actionList = [...ADMIN_PERMISSION_SCHEMA[key]];
+      } else if (actions && typeof actions === "object") {
+        actionList = Object.entries(actions).filter(([, v]) => Boolean(v)).map(([k]) => k);
+      }
+      const valid = actionList.filter((a) => ADMIN_PERMISSION_SCHEMA[key].includes(a));
       if (valid.length > 0) {
         out[key] = Array.from(new Set(valid));
       }
@@ -71,9 +80,11 @@ export const normalizeAdminPermissions = (raw, role = "STAFF") => {
 export const hasAdminPermission = (user, moduleKey, action = "view") => {
   if (!user) return false;
   if (user.systemRole === "SUPER_ADMIN") return true;
-  const role = String(user.adminRole || user.role || "").toUpperCase().trim();
+  // Strictly require a platform adminRole — never allow Cafe POS users or Customers to bleed into platform CMS/admin routes
+  const role = String(user.adminRole || "").toUpperCase().trim();
+  if (!role) return false;
   if (role === "SUPER_ADMIN" || role === "SUPER ADMINISTRATOR" || role === "ADMIN") return true;
-  const normalized = normalizeAdminPermissions(user.adminPermissions ?? user.permissions, role);
+  const normalized = normalizeAdminPermissions(user.adminPermissions, role);
   const granted = normalized[moduleKey];
   return Array.isArray(granted) && granted.includes(action);
 };

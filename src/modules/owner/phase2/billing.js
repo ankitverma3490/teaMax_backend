@@ -171,7 +171,7 @@ const sendInvoiceAutomationEmails = async (cafeId, invoice) => {
 
 export const registerBillingRoutes = (ownerRouter) => {
   ownerRouter.get("/pos/context", async (req, res, next) => {
-    if (req.user?.systemRole === "SUPER_ADMIN") return next();
+    if (req.user?.systemRole === "SUPER_ADMIN" || req.user?.cafeRole === "CAFE_OWNER") return next();
     const perms = req.user?.permissions || {};
     const flags = req.user?.featureFlags || {};
     const canPos = flags.pos !== false && Array.isArray(perms.pos) && perms.pos.includes("view");

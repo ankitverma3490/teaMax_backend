@@ -29,23 +29,13 @@ const sortMemberships = (memberships = []) =>
   });
 
 authRouter.post("/register", validate(schemas.register), async (req, res) => {
-  const { name, email, password, systemRole = "CAFE_USER", cafeId } = req.body;
-  const exists = await prisma.user.findUnique({ where: { email } });
+  const { name, email, password } = req.body;
+  const cleanEmail = String(email || "").trim().toLowerCase();
+  const exists = await prisma.user.findUnique({ where: { email: cleanEmail } });
   if (exists) return res.status(400).json({ message: "Email already exists" });
   const passwordHash = await bcrypt.hash(password, 10);
-  const user = await prisma.user.create({ data: { name, email, passwordHash, systemRole } });
-
-  if (cafeId && systemRole === "CAFE_USER") {
-    await prisma.userCafe.create({
-      data: {
-        userId: user.id,
-        cafeId,
-        cafeRole: "CAFE_OWNER",
-        permissions: defaultOwnerPermissions
-      }
-    });
-  }
-
+  // Never allow unauthenticated callers to self-assign SUPER_ADMIN or CAFE_OWNER of an arbitrary cafe
+  const user = await prisma.user.create({ data: { name, email: cleanEmail, passwordHash, systemRole: "CAFE_USER" } });
   res.status(201).json({ id: user.id, email: user.email });
 });
 
@@ -77,7 +67,7 @@ authRouter.post("/login", validate(schemas.login), async (req, res) => {
   }
   const ok = await bcrypt.compare(password, user.passwordHash);
   if (!ok) return res.status(401).json({ message: "Invalid credentials" });
-  if (user.systemRole !== "SUPER_ADMIN") {
+  if (user.systemRole !== "SUPER_ADMIN" && !user.adminRole) {
     const globalSetting = await prisma.globalSetting.findFirst();
     if (globalSetting?.maintenanceMode) {
       return res.status(503).json({ message: "System is in maintenance mode" });
@@ -94,7 +84,7 @@ authRouter.post("/login", validate(schemas.login), async (req, res) => {
 
   const requestedSalonId = decodedLoginAccess?.cafeId || null;
   const activeMemberships = sortMemberships(
-    (user.memberships || []).filter((membership) => membership?.cafe?.status !== "SUSPENDED")
+    (user.memberships || []).filter((membership) => !membership.isArchived && membership?.cafe?.status !== "SUSPENDED")
   );
   const membership = requestedSalonId
     ? activeMemberships.find((item) => item.cafeId === requestedSalonId)
@@ -185,6 +175,13 @@ authRouter.post("/refresh", async (req, res) => {
   const { refreshToken } = req.body;
   try {
     const decoded = verifyRefreshToken(refreshToken);
+    const user = await prisma.user.findUnique({
+      where: { id: decoded.userId },
+      select: { id: true, isActive: true }
+    });
+    if (!user || !user.isActive) {
+      return res.status(401).json({ message: "User account is inactive" });
+    }
     const accessToken = signAccessToken({ userId: decoded.userId, cafeId: decoded.cafeId || null });
     return res.json({ accessToken });
   } catch {
