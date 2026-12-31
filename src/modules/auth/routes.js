@@ -41,23 +41,75 @@ authRouter.post("/register", validate(schemas.register), async (req, res) => {
 
 authRouter.post("/login", validate(schemas.login), async (req, res) => {
   const { email, password, loginAccessToken } = req.body;
-  const cleanEmail = String(email || "").trim().toLowerCase();
-  const user = await prisma.user.findFirst({
-    where: { email: { equals: cleanEmail, mode: "insensitive" } },
-    include: {
-      memberships: {
-        include: {
-          cafe: {
-            select: {
-              id: true,
-              status: true,
-              featureFlags: true
-            }
+  const rawIdentifier = String(email || "").trim();
+  const cleanEmail = rawIdentifier.toLowerCase();
+  const userInclude = {
+    memberships: {
+      include: {
+        cafe: {
+          select: {
+            id: true,
+            status: true,
+            featureFlags: true
           }
         }
       }
     }
-  });
+  };
+
+  let user = null;
+  let centreMatchedCafeId = null;
+
+  if (rawIdentifier.includes("@")) {
+    user = await prisma.user.findFirst({
+      where: { email: { equals: cleanEmail, mode: "insensitive" } },
+      include: userInclude
+    });
+  } else {
+    // Support Centre ID (CmsCentre.websiteUrl, e.g. "TM01") or Cafe slug login
+    const centre = await prisma.cmsCentre.findFirst({
+      where: {
+        OR: [
+          { websiteUrl: { equals: rawIdentifier, mode: "insensitive" } },
+          { slug: { equals: rawIdentifier, mode: "insensitive" } }
+        ]
+      },
+      select: { cafeId: true, slug: true }
+    });
+
+    let matchedCafe = null;
+    if (centre?.cafeId) {
+      matchedCafe = await prisma.cafe.findUnique({ where: { id: centre.cafeId }, select: { id: true } });
+    }
+    if (!matchedCafe && centre?.slug) {
+      matchedCafe = await prisma.cafe.findFirst({
+        where: { slug: { equals: centre.slug, mode: "insensitive" } },
+        select: { id: true }
+      });
+    }
+    if (!matchedCafe) {
+      matchedCafe = await prisma.cafe.findFirst({
+        where: { slug: { equals: rawIdentifier, mode: "insensitive" } },
+        select: { id: true }
+      });
+    }
+
+    if (matchedCafe) {
+      centreMatchedCafeId = matchedCafe.id;
+      const ownerMembership = await prisma.userCafe.findFirst({
+        where: { cafeId: matchedCafe.id, cafeRole: "CAFE_OWNER", isArchived: false },
+        orderBy: { createdAt: "asc" },
+        select: { userId: true }
+      });
+      if (ownerMembership?.userId) {
+        user = await prisma.user.findUnique({
+          where: { id: ownerMembership.userId },
+          include: userInclude
+        });
+      }
+    }
+  }
+
   if (!user) return res.status(401).json({ message: "Invalid credentials" });
   if (user.isActive === false) {
     return res.status(403).json({ message: "User account is inactive" });
@@ -82,7 +134,7 @@ authRouter.post("/login", validate(schemas.login), async (req, res) => {
     }
   }
 
-  const requestedSalonId = decodedLoginAccess?.cafeId || null;
+  const requestedSalonId = decodedLoginAccess?.cafeId || centreMatchedCafeId || null;
   const activeMemberships = sortMemberships(
     (user.memberships || []).filter((membership) => !membership.isArchived && membership?.cafe?.status !== "SUSPENDED")
   );

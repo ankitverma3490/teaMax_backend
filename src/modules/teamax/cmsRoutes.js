@@ -210,7 +210,21 @@ cmsCentresRouter.get("/", async (req, res) => {
   }
   const rows = await prisma.cmsCentre.findMany({
     where,
-    include: { cafe: { select: { id: true, name: true, slug: true, status: true } } },
+    include: {
+      cafe: {
+        select: {
+          id: true,
+          name: true,
+          slug: true,
+          status: true,
+          users: {
+            where: { cafeRole: "CAFE_OWNER", isArchived: false },
+            select: { user: { select: { id: true, name: true, email: true } } },
+            take: 1
+          }
+        }
+      }
+    },
     orderBy: [{ isFeatured: "desc" }, { createdAt: "desc" }]
   });
   return sendSuccess(res, rows);

@@ -243,7 +243,7 @@ const appointmentServiceItemSchema = z.object({
 
 export const schemas = {
   register: z.object({ body: z.object({ name: z.string().min(2), email: emailLikeSchema, password: z.string().min(6), cafeId: z.string().optional() }) }),
-  login: z.object({ body: z.object({ email: emailLikeSchema, password: z.string().min(6), loginAccessToken: z.string().optional() }) }),
+  login: z.object({ body: z.object({ email: z.string().trim().min(2, "Enter your Email or Centre ID").max(200), password: z.string().min(6), loginAccessToken: z.string().optional() }) }),
   forgotPassword: z.object({ body: z.object({ email: emailLikeSchema }) }),
   validateResetToken: z.object({ body: z.object({ token: z.string().min(12) }) }),
   resetPassword: z.object({ body: z.object({ token: z.string().min(12), password: z.string().min(8) }) }),
