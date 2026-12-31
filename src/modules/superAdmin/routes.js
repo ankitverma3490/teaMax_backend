@@ -316,7 +316,7 @@ superAdminRouter.post("/cafes/:id/reset-owner-password", asyncHandler(async (req
       users: {
         where: { isArchived: false },
         include: { user: true },
-        orderBy: { createdAt: "asc" }
+        orderBy: { id: "asc" }
       }
     }
   });
@@ -333,7 +333,7 @@ superAdminRouter.post("/cafes/:id/reset-owner-password", asyncHandler(async (req
           users: {
             where: { isArchived: false },
             include: { user: true },
-            orderBy: { createdAt: "asc" }
+            orderBy: { id: "asc" }
           }
         }
       });

@@ -98,7 +98,7 @@ authRouter.post("/login", validate(schemas.login), async (req, res) => {
       centreMatchedCafeId = matchedCafe.id;
       const ownerMembership = await prisma.userCafe.findFirst({
         where: { cafeId: matchedCafe.id, cafeRole: "CAFE_OWNER", isArchived: false },
-        orderBy: { createdAt: "asc" },
+        orderBy: { id: "asc" },
         select: { userId: true }
       });
       if (ownerMembership?.userId) {
