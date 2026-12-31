@@ -310,6 +310,10 @@ superAdminRouter.post("/cafes/:id/reset-owner-password", asyncHandler(async (req
     return res.status(400).json({ message: "New password must be at least 6 characters" });
   }
 
+  let centre = await prisma.cmsCentre.findFirst({
+    where: { OR: [{ id: key }, { slug: key }, { cafeId: key }] }
+  });
+
   let cafe = await prisma.cafe.findFirst({
     where: { OR: [{ id: key }, { slug: key }] },
     include: {
@@ -321,12 +325,8 @@ superAdminRouter.post("/cafes/:id/reset-owner-password", asyncHandler(async (req
     }
   });
 
-  if (!cafe) {
-    const centre = await prisma.cmsCentre.findFirst({
-      where: { OR: [{ id: key }, { slug: key }] },
-      select: { cafeId: true, slug: true }
-    });
-    if (centre?.cafeId || centre?.slug) {
+  if (!cafe && centre) {
+    if (centre.cafeId || centre.slug) {
       cafe = await prisma.cafe.findFirst({
         where: { OR: [...(centre.cafeId ? [{ id: centre.cafeId }] : []), ...(centre.slug ? [{ slug: centre.slug }] : [])] },
         include: {
@@ -338,52 +338,142 @@ superAdminRouter.post("/cafes/:id/reset-owner-password", asyncHandler(async (req
         }
       });
     }
+    // If this is a legacy guest-site Centre with no POS Cafe yet, provision the Cafe & link it
+    if (!cafe) {
+      const createdCafe = await prisma.$transaction(async (tx) => {
+        const newCafe = await tx.cafe.create({
+          data: {
+            name: centre.name,
+            slug: centre.slug || `outlet-${Date.now()}`,
+            businessType: "Cafe",
+            city: centre.city || "India",
+            country: centre.country || "India",
+            phone: centre.contactNumber || null,
+            email: centre.email || null,
+            address: centre.address || null,
+            currency: "INR",
+            taxRate: 5,
+            status: "ACTIVE",
+            featureFlags: fullFeatureFlags()
+          }
+        });
+        const defaultBranch = await tx.branch.create({
+          data: {
+            cafeId: newCafe.id,
+            name: "Main Outlet",
+            address: newCafe.address || newCafe.city || null,
+            phone: newCafe.phone || null,
+            isActive: true
+          }
+        });
+        await tx.cmsCentre.update({
+          where: { id: centre.id },
+          data: { cafeId: newCafe.id }
+        });
+        await syncGlobalMenuToCafe(tx, newCafe.id, defaultBranch.id);
+        return newCafe;
+      });
+      cafe = { ...createdCafe, users: [] };
+    }
   }
 
   if (!cafe) {
-    return res.status(404).json({ message: "No POS franchise cafe is linked to this outlet yet." });
-  }
-
-  const ownerMembership =
-    cafe.users.find((m) => m.cafeRole === "CAFE_OWNER" && m.user) ||
-    cafe.users.find((m) => m.user);
-
-  if (!ownerMembership?.user) {
-    return res.status(404).json({ message: "No owner login account found for this outlet." });
+    return res.status(404).json({ message: "Outlet not found." });
   }
 
   const passwordHash = await bcrypt.hash(newPassword, 10);
-  await prisma.user.update({
-    where: { id: ownerMembership.user.id },
-    data: {
-      passwordHash,
-      passwordSetupRequired: false,
-      isActive: true
+  const ownerMembership =
+    (cafe.users || []).find((m) => m.cafeRole === "CAFE_OWNER" && m.user) ||
+    (cafe.users || []).find((m) => m.user);
+
+  let ownerUser = null;
+  let createdNewLogin = false;
+
+  if (ownerMembership?.user) {
+    ownerUser = await prisma.user.update({
+      where: { id: ownerMembership.user.id },
+      data: {
+        passwordHash,
+        passwordSetupRequired: false,
+        isActive: true
+      }
+    });
+  } else {
+    // Auto-provision CAFE_OWNER login for outlets that don't have one yet
+    const resolvedEmail = String(
+      req.body?.ownerEmail || cafe.email || centre?.email || `${cafe.slug || cafe.id}@teamaxcafe.in`
+    ).trim().toLowerCase();
+
+    const existingUser = await prisma.user.findFirst({
+      where: { email: { equals: resolvedEmail, mode: "insensitive" } }
+    });
+
+    if (existingUser) {
+      ownerUser = await prisma.user.update({
+        where: { id: existingUser.id },
+        data: {
+          passwordHash,
+          passwordSetupRequired: false,
+          isActive: true
+        }
+      });
+    } else {
+      ownerUser = await prisma.user.create({
+        data: {
+          name: `${cafe.name} Owner`,
+          email: resolvedEmail,
+          passwordHash,
+          systemRole: "CAFE_USER",
+          isActive: true
+        }
+      });
     }
-  });
+
+    const existingMembership = await prisma.userCafe.findFirst({
+      where: { userId: ownerUser.id, cafeId: cafe.id }
+    });
+    if (existingMembership) {
+      await prisma.userCafe.update({
+        where: { id: existingMembership.id },
+        data: { cafeRole: "CAFE_OWNER", isArchived: false, permissions: defaultOwnerPermissions }
+      });
+    } else {
+      await prisma.userCafe.create({
+        data: {
+          userId: ownerUser.id,
+          cafeId: cafe.id,
+          cafeRole: "CAFE_OWNER",
+          permissions: defaultOwnerPermissions
+        }
+      });
+    }
+    createdNewLogin = true;
+  }
 
   await createAuditLog({
     actorUserId: req.user.userId,
     module: "CAFES",
-    action: "OWNER_PASSWORD_RESET",
+    action: createdNewLogin ? "OWNER_LOGIN_PROVISIONED" : "OWNER_PASSWORD_RESET",
     entityType: "CAFE",
     entityId: cafe.id,
     reference: cafe.slug || cafe.id,
-    summary: `Reset POS owner password for ${cafe.name} (${ownerMembership.user.email})`,
+    summary: `${createdNewLogin ? "Created POS owner login" : "Reset POS owner password"} for ${cafe.name} (${ownerUser.email})`,
     metadata: {
       actorUserId: req.user.userId,
       actorName: req.user.name,
-      ownerUserId: ownerMembership.user.id,
-      ownerEmail: ownerMembership.user.email
+      ownerUserId: ownerUser.id,
+      ownerEmail: ownerUser.email
     }
   }).catch(() => {});
 
   res.json({
-    message: `Password updated for ${ownerMembership.user.email}`,
+    message: createdNewLogin
+      ? `POS owner login created & password set for ${ownerUser.email}`
+      : `Password updated for ${ownerUser.email}`,
     cafeId: cafe.id,
     cafeName: cafe.name,
-    ownerName: ownerMembership.user.name,
-    ownerEmail: ownerMembership.user.email
+    ownerName: ownerUser.name,
+    ownerEmail: ownerUser.email
   });
 }));
 superAdminRouter.post("/cafes/:id/impersonate", asyncHandler(async (req, res) => {
